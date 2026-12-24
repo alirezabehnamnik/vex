@@ -1,0 +1,1 @@
+{"type":"vless","id":0,"gid":0,"bean":{"_v":0,"addr":"vless.example.com","port":443,"name":"vless ws","pass":"11111111-1111-1111-1111-111111111111","stream":{"net":"ws","sec":"tls","sni":"sni.example.com","host":"host.example.com","path":"/ws","h_type":"","insecure":false,"ed_len":2048,"ed_name":"Sec-WebSocket-Protocol"}}}

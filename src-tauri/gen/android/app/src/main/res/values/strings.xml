@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vex</string>
+    <string name="main_activity_title">Vex</string>
+    <!-- The notification channel's name in Android's settings. -->
+    <string name="channel">VPN</string>
+</resources>

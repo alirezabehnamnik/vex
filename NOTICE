@@ -1,0 +1,20 @@
+Vex. Copyright (C) 2026 The Vex author.
+
+Vex is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation,
+version 3 (see LICENSE). It is distributed without any warranty.
+
+Original project: https://github.com/alirezabehnamnik/vex
+
+
+ADDITIONAL TERM UNDER SECTION 7(b) OF THE GNU GPL, VERSION 3
+
+Copies and modified versions of Vex must keep the copyright notice above and a
+visible reference to the original project,
+https://github.com/alirezabehnamnik/vex, in their README and NOTICE and in the
+app's about or legal information where one exists. Modified versions must say
+that they were changed.
+
+
+The engines, rule files and font that come with Vex have their own licences,
+listed in THIRD-PARTY-NOTICES.txt.

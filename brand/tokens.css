@@ -1,0 +1,54 @@
+/* Vex design tokens. */
+@font-face{font-family:Vazirmatn;src:url(fonts/Vazirmatn-Variable.woff2) format("woff2");font-weight:100 900;font-display:swap}
+
+:root{
+  color-scheme:light;
+  --bg:#e9ecf6;        /* Mist: window background */
+  --surface:#fff;      /* cards */
+  --side:#f6f7fc;      /* sidebar */
+  --ink:#171a38;       /* text */
+  --mute:#666b8c;      /* secondary text on --surface and --side; on --bg use --ink */
+  --line:#dfe2f0;      /* hairlines, never the only edge of a control */
+  --ray:#4a36f0;       /* Beam violet: selected, links, download line */
+  --on-ray:#fff;
+  --sun:#ffb31f;       /* Spark amber: connect button, moving beam, focus ring, upload line */
+  --on-sun:#2a1a00;
+  --good:#12855a;      /* fills, and text on --surface only */
+  --good-text:#0f7a52; /* the approved "Good" swatch: text on --surface or --bg */
+  --warn:#8f5400;
+  --error:#c02a45;
+  --hero:#4a36f0;
+  --hero2:#6b3cf2;     /* hero = linear-gradient(120deg,var(--hero),var(--hero2)), white text */
+  --on-hero:#fff;
+  --desk:#c9cde0;      /* area behind the window, in mockups only */
+
+  --font-display:Bahnschrift,"Segoe UI",sans-serif;                        /* headings, numbers */
+  --font-text:"Segoe UI Variable Text","Segoe UI",sans-serif;              /* everything else */
+  --font-fa:Vazirmatn,"Segoe UI",sans-serif;                               /* Persian, both roles */
+  --text-xs:12px; --text-sm:13px; --text-md:14px; --text-lg:16px; --text-num:24px; --text-hero:34px;
+
+  --r-key:3px; --r-control:10px; --r-card:14px; --r-hero:18px; --r-pill:99px;
+  --gap:12px;
+  --icon-stroke:1.8;   /* 24px grid, round ends */
+  --t:.2s;             /* hover and state changes */
+  --t-beam:1s;         /* one beam cycle, linear */
+}
+[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#181535;        /* Night */
+  --surface:#232047;
+  --side:#1e1b3f;
+  --ink:#eeedfb;
+  --mute:#a9a6cc;
+  --line:#343062;
+  --ray:#9d8fff;
+  --on-ray:#141130;
+  --good:#4fd39b;
+  --good-text:#4fd39b;
+  --warn:#f2a65a;      /* added */
+  --error:#ff8fa3;     /* added */
+  --hero:#3a27d0;
+  --hero2:#5b2bd1;
+  --desk:#0e0c22;
+}
+[lang=fa]{--font-display:var(--font-fa);--font-text:var(--font-fa);line-height:1.7}

@@ -1,0 +1,1 @@
+{"type":"vmess","id":3,"gid":1,"bean":{"_v":0,"addr":"vmess.example.com","port":80,"name":"vmess http","id":"33333333-3333-3333-3333-333333333333","aid":0,"sec":"auto","stream":{"net":"tcp","h_type":"http","host":"cdn.example.com","path":"/h"}}}

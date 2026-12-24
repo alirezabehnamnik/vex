@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/core", "crates/service", "src-tauri"]
+resolver = "3"
+
+# The app and its service only work together at the same version.
+[workspace.package]
+version = "0.2.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

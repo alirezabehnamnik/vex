@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "title": "Vex",
+        "visible": true
+      }
+    ]
+  },
+  "bundle": {
+    "resources": {
+      "../engines/": null,
+      "../LICENSE": null,
+      "../THIRD-PARTY-NOTICES.txt": null,
+      "../brand/fonts/OFL-Vazirmatn.txt": null
+    },
+    "android": {
+      "minSdkVersion": 29
+    }
+  }
+}

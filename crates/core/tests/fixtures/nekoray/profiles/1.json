@@ -1,0 +1,1 @@
+{"type":"trojan","id":1,"gid":0,"bean":{"_v":0,"addr":"trojan.example.com","port":443,"name":"تروجان 🚀","pass":"made@up:pass/word?#","stream":{"net":"ws","sec":"tls","sni":"sni.example.com","path":"/t"}}}

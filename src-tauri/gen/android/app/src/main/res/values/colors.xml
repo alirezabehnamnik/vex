@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- bg in brand/tokens.css -->
+    <color name="background">#e9ecf6</color>
+    <color name="icon_background">#4a36f0</color>
+</resources>

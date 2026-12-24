@@ -1,0 +1,1 @@
+{"type":"vless","id":2,"gid":1,"bean":{"_v":0,"addr":"xhttp.example.com","port":8443,"name":"vless xhttp","pass":"22222222-2222-2222-2222-222222222222","stream":{"net":"xhttp","sec":"tls","sni":"xhttp.example.com","path":"/x"}}}

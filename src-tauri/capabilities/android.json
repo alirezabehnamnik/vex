@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android",
+  "description": "The phone's screen listens for events. Its other commands are Vex's own.",
+  "windows": ["main"],
+  "platforms": ["android"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

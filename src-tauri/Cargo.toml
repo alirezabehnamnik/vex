@@ -1,0 +1,58 @@
+[package]
+name = "vex"
+version.workspace = true
+description = "Vex proxy client"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[lib]
+# The `_lib` suffix keeps the library name from clashing with the binary on Windows,
+# see https://github.com/rust-lang/cargo/issues/8519
+name = "vex_lib"
+# The phone loads a shared library.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = [] }
+tokio = { version = "1.55.0", features = ["time"] }
+uuid = { version = "1.30.0", features = ["v4", "serde"] }
+vex-core = { path = "../crates/core" }
+
+# The version Tauri itself uses.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.23.1"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Draws the code for the phone.
+qrcode = { version = "0.15.0", default-features = false }
+tauri = { version = "2", features = ["image-png", "tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+# Whether a network is Private: Windows tells it through COM only.
+windows = { version = "0.62.2", features = [
+    "Win32_Networking_NetworkListManager",
+    "Win32_System_Com",
+] }
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_Storage_FileSystem",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.56"
