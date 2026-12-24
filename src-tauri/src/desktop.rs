@@ -48,7 +48,11 @@ fn engine_dir(app: &AppHandle) -> PathBuf {
 
 /// The folder in the source tree, for builds that have none beside them.
 pub(crate) fn source_engines() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engines")
+    // A release build must not carry the folder it was built in.
+    #[cfg(debug_assertions)]
+    return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engines");
+    #[cfg(not(debug_assertions))]
+    return PathBuf::from("engines");
 }
 
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
