@@ -13,7 +13,6 @@ body{background:var(--bg);color:var(--ink);font:var(--text-md)/1.45 var(--font-t
 [lang=fa] body{line-height:1.6}
 /* One-line labels need no room between lines. */
 [lang=fa] :is(button,.srv,.row h2,.count){line-height:1.45}
-[lang=fa] .servers .tabs button{padding-inline:12px}
 h1,h2,.num,.brand{font-family:var(--font-display)}
 button,input,textarea{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer}
@@ -162,26 +161,38 @@ h2 small{font:var(--text-sm) var(--font-text);color:var(--mute)}
 .qr{width:112px;height:112px;flex:none}
 svg.qr{display:block;background:#fff;border-radius:var(--r-control)}
 .skeleton.block.qr{width:112px;height:112px;border-radius:var(--r-control)}
-.tabs{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
-.tabs button{display:flex;align-items:center;gap:6px;padding:4px 11px;border-radius:var(--r-pill);border:1px solid var(--line);overflow-wrap:anywhere;transition:var(--t)}
-.tabs button:hover{border-color:var(--ray);translate:0 -1px}
-.tabs button[aria-selected=true]{background:var(--ray);border-color:var(--ray);color:var(--on-ray);font-weight:600}
 .button.sun{background:var(--sun);border-color:var(--sun);color:var(--on-sun);font-weight:600}
 .button.sun:hover:not(:disabled){filter:brightness(1.08);border-color:var(--sun)}
 .usage{display:flex;flex-direction:column;gap:6px}
 .usage:empty{display:none}
-.plan{display:flex;flex-direction:column;gap:6px;background:var(--bg);border-radius:9px;padding:7px 10px}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.stats dt{color:var(--mute);font-size:var(--text-xs)}
+.plan{display:flex;flex-direction:column;gap:5px}
+.figures{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 10px}
+.figures small{color:var(--mute);font-size:var(--text-xs)}
+.figures .num{font-size:var(--text-lg)}
+.figures .time{margin-inline-start:auto;font-weight:600;font-size:var(--text-sm)}
+.figures .bad{color:var(--error)}
 .num{font-size:var(--text-num);font-weight:600}
 .stats .num{font:600 16px var(--font-display)}
 [lang=fa] .stats .num{font-size:var(--text-md)}
 .bar{height:5px;border-radius:var(--r-pill);background:var(--line);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--ray);transition:width .4s}
 .bar.bad i{background:var(--error)}
-.servers{display:flex;flex-direction:column;gap:7px}
-.servers>.row{gap:6px}
-.fold{display:flex;flex:1 1 0;align-items:center;gap:6px;min-width:120px;text-align:start;border-radius:var(--r-control)}
+.list-head{gap:6px}
+.group-card{display:flex;flex-direction:column;gap:7px}
+.group-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.group-head>.bad{color:var(--error);display:flex}
+.group-tools{display:flex;margin-inline-start:auto}
+.announce{display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:var(--r-control);background:var(--bg);border-inline-start:3px solid var(--sun)}
+.announce p{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-line;font-size:var(--text-sm);user-select:text}
+.announce .icon-button:hover{background:var(--surface)}
+[dir=rtl] .announce .icon{scale:-1 1}
+.list-head .icon-button:hover:not(:disabled){background:var(--surface)}
+.order{margin-block-end:8px}
+.button[aria-disabled=true]{opacity:.55;translate:none;border-color:var(--bg);cursor:default}
+.group-card .server-list{margin-block-start:0}
+.group-card .server-list li:last-child{border-block-end:0}
+.group-card .empty{padding-block:8px}
+.fold{display:flex;flex:1 1 0;align-items:center;gap:6px;min-width:140px;text-align:start;border-radius:var(--r-control)}
 .fold>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .fold b{font-weight:600}
 .fold .count{flex:none;min-width:0}
@@ -191,9 +202,8 @@ svg.qr{display:block;background:#fff;border-radius:var(--r-control)}
 .icon-button[aria-busy=true]{opacity:1;color:var(--ray);background:var(--bg)}
 [aria-busy=true] .icon{animation:spin 1s linear infinite}
 @keyframes spin{to{rotate:360deg}}
-/* Leaves the share card in view in the window as it opens. */
-.srv-list{list-style:none;max-height:clamp(120px,calc(100vh - 480px),380px);overflow-y:auto}
-[lang=fa] .srv-list{max-height:clamp(120px,calc(100vh - 515px),380px)}
+.srv-list{list-style:none;max-height:380px;overflow-y:auto}
+.srv-list:empty{display:none}
 .srv-row{display:flex;align-items:center;border-radius:var(--r-control);transition:var(--t)}
 .srv-row:hover{background:var(--bg)}
 .srv-row .srv{flex:1;width:auto;min-width:0}
@@ -258,9 +268,6 @@ input:disabled{opacity:.5}
 .chip{display:flex;align-items:center;gap:6px;padding:4px 11px;border-radius:var(--r-pill);border:1px solid var(--line);transition:var(--t)}
 .chip:hover{translate:0 -1px;border-color:var(--ray)}
 .chip[aria-pressed=true]{background:var(--ray);border-color:var(--ray);color:var(--on-ray)}
-.group-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block-start:10px}
-.group-bar p{margin-inline-end:auto;font-size:var(--text-sm);color:var(--mute)}
-.group-bar .banner{flex-basis:100%}
 .empty{padding:18px 8px;text-align:center;color:var(--mute)}
 
 .server-list{list-style:none;margin-block-start:10px}
@@ -340,6 +347,7 @@ dialog.add h2{font-size:var(--text-lg)}
   .server-list li{grid-template-columns:minmax(0,1fr) auto auto auto auto}
   .server-list li>.figure:not(.delay){display:none}
 }
+@media(max-width:700px){.group-head .group-tools{flex-basis:100%;justify-content:flex-end}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* Programs: their icons, and the usage screen. */
@@ -396,7 +404,7 @@ dialog.add h2{font-size:var(--text-lg)}
 .phone nav span { display: inline; }
 .phone .theme { width: 48px; justify-content: center; margin: 0; }
 .phone .theme span { display: none; }
-.phone :is(.button, .chip, .tabs button, .segments button, .srv) { min-height: 44px; }
+.phone :is(.button, .chip, .segments button, .srv) { min-height: 44px; }
 .phone .icon-button, .phone .rule .controls .icon-button { width: 44px; height: 44px; }
 .phone .srv-list { max-height: none; }
 .phone .fold { min-height: 44px; }

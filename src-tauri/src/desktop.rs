@@ -180,6 +180,8 @@ pub fn run() {
             commands::save_group,
             commands::delete_group,
             commands::update_group,
+            commands::move_group,
+            commands::open_announce_link,
             commands::delete_profiles,
             commands::confirm_insecure,
             commands::desktop::test_latency,

@@ -1,6 +1,6 @@
 //! Whole PC mode: sing-box takes the traffic through a TUN adapter. Xray, and probes that must not enter the tunnel, dial through a loopback port of sing-box that goes straight to the network card.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -175,19 +175,21 @@ pub fn phone_probe(p: &Profile, o: &RunOptions) -> Result<RunPlan, BuildError> {
     Ok(plan)
 }
 
-/// Probe plan while Whole PC is on: sing-box binds to the network card so nothing enters the tunnel, and uses `addresses` resolved beforehand instead of asking Windows.
+const DIRECT_DNS: &str = "vex-direct-dns";
+
+/// Probe plan while Whole PC is on: sing-box binds to the network card so nothing enters the tunnel, and asks `dns`, the card's own server, instead of Windows, whose lookups go through the tunnel.
 pub(crate) fn bypass(
     p: &Profile,
     o: &RunOptions,
     egress: &TunOptions,
-    addresses: &[IpAddr],
+    dns: Option<SocketAddr>,
 ) -> Result<RunPlan, BuildError> {
     if matches!(p.protocol, Protocol::Custom { .. }) {
         return Err(unsupported("testing a custom profile in Whole PC mode"));
     }
     let named = p.server.parse::<IpAddr>().is_err();
-    if named && addresses.is_empty() {
-        return Err(unsupported("a server without a known address"));
+    if named && dns.is_none() {
+        return Err(unsupported("a server name without a DNS server to ask"));
     }
     let mut plan = build(p, o)?;
     for engine in &mut plan.processes {
@@ -196,13 +198,13 @@ pub(crate) fn bypass(
             dial_through_egress(config, egress);
             continue;
         }
-        let mut hosts = json!({});
-        if named {
-            hosts[p.server.as_str()] = json!(addresses);
-        }
-        config["dns"] =
-            json!({ "servers": [{ "type": "hosts", "tag": "vex-hosts", "predefined": hosts }] });
-        config["route"]["default_domain_resolver"] = "vex-hosts".into();
+        let resolver = match dns {
+            Some(dns) => json!({ "type": "udp", "tag": DIRECT_DNS,
+                "server": dns.ip(), "server_port": dns.port() }),
+            None => json!({ "type": "hosts", "tag": DIRECT_DNS, "predefined": {} }),
+        };
+        config["dns"] = json!({ "servers": [resolver] });
+        config["route"]["default_domain_resolver"] = DIRECT_DNS.into();
         config["route"]["auto_detect_interface"] = true.into();
         // WireGuard needs the target address, which is resolved through the probe's own tunnel.
         if matches!(p.protocol, Protocol::WireGuard { .. }) {

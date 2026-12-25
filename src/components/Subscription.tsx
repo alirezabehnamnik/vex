@@ -3,33 +3,36 @@ import { date, size } from "../format";
 import { plural, t } from "../i18n";
 import { Banner } from "./Banner";
 
-type Figure = { label: string; value: string; bad?: boolean };
+type Figure = { label: string; value: string; limit?: string; bad?: boolean };
 
 /** The figures the provider sent, and how full the plan is. */
 function read(usage: Usage, now: number) {
   const { upload, download, total, expire } = usage;
   const used = upload === null && download === null ? null : (upload ?? 0) + (download ?? 0);
   const usedUp = !!total && used !== null && used >= total;
-  const figures: Figure[] = [];
-  if (total === 0) figures.push({ label: t("usage.left"), value: t("usage.unlimited") });
-  else if (total && used !== null) figures.push({ label: t("usage.left"), value: size(Math.max(total - used, 0)), bad: usedUp });
-  if (used !== null) {
-    figures.push({ label: total ? t("usage.usedOf", { total: size(total) }) : t("usage.used"), value: size(used) });
-  } else if (total) {
-    figures.push({ label: t("usage.limit"), value: size(total) });
-  }
+  const limit = total === null ? undefined : total === 0 ? t("usage.unlimited") : size(total);
+  const data: Figure | null =
+    used !== null
+      ? { label: t("usage.used"), value: size(used), limit, bad: usedUp }
+      : limit
+        ? { label: t("usage.limit"), value: limit }
+        : null;
+  let time: (Figure & { title?: string }) | null = null;
   if (expire === 0) {
-    figures.push({ label: t("usage.time"), value: t("usage.unlimited") });
+    time = { label: t("usage.time"), value: t("usage.noEnd") };
   } else if (expire !== null) {
     const left = expire - now;
-    figures.push(
+    time =
       left <= 0
-        ? { label: t("usage.ended", { date: date(expire) }), value: t("usage.expired"), bad: true }
-        : { label: t("usage.ends", { date: date(expire) }), value: left < 86400 ? t("usage.lessThanDay") : plural("usage.days", Math.floor(left / 86400)) },
-    );
+        ? { label: t("usage.time"), value: t("usage.expired"), title: t("usage.ended", { date: date(expire) }), bad: true }
+        : {
+            label: t("usage.time"),
+            value: t("usage.timeLeft", { time: left < 86400 ? t("usage.lessThanDay") : plural("usage.days", Math.floor(left / 86400)) }),
+            title: t("usage.ends", { date: date(expire) }),
+          };
   }
   const share = total && used !== null ? Math.min(Math.round((used / total) * 100), 100) : null;
-  return { figures, share, usedUp };
+  return { data, time, share, usedUp };
 }
 
 export function Subscription({ group }: { group: Group }) {
@@ -38,16 +41,27 @@ export function Subscription({ group }: { group: Group }) {
     <div className="usage">
       {plan ? (
         <div className="plan">
-          <dl className="stats">
-            {plan.figures.map((f) => (
-              <div key={f.label}>
-                <dt>{f.label}</dt>
-                <dd>
-                  <b className={f.bad ? "num bad" : "num"}>{f.value}</b>
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <p className="figures">
+            {plan.data && (
+              <span>
+                <small>{plan.data.label}</small>{" "}
+                <b className={plan.data.bad ? "num bad" : "num"}>
+                  <bdi>{plan.data.value}</bdi>
+                  {plan.data.limit && (
+                    <>
+                      {" / "}
+                      <bdi>{plan.data.limit}</bdi>
+                    </>
+                  )}
+                </b>
+              </span>
+            )}
+            {plan.time && (
+              <b className={plan.time.bad ? "time bad" : "time"} title={plan.time.title}>
+                {plan.time.value}
+              </b>
+            )}
+          </p>
           {plan.share !== null && (
             <div className={plan.usedUp ? "bar bad" : "bar"} aria-hidden="true">
               <i style={{ width: `${plan.share}%` }} />

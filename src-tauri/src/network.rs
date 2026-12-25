@@ -12,9 +12,9 @@ use windows::Win32::System::Com::{
 use windows::core::GUID;
 use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
-    GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211,
-    IP_ADAPTER_ADDRESSES_LH,
+    GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST,
+    GetAdaptersAddresses, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211, IF_TYPE_PROP_VIRTUAL,
+    IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKET_ADDRESS};
@@ -33,6 +33,11 @@ pub trait Network: Send + Sync {
 }
 
 pub struct WindowsNetwork;
+
+/// The DNS server of the card that carries the internet, never a VPN's.
+pub fn card_dns() -> Option<Ipv4Addr> {
+    pick_card(&adapters())?.dns
+}
 
 impl Network for WindowsNetwork {
     fn lan(&self) -> Option<Lan> {
@@ -56,6 +61,8 @@ struct Adapter {
     /// Its first private IPv4 address.
     address: Option<Ipv4Addr>,
     metric: u32,
+    /// Its first IPv4 DNS server.
+    dns: Option<Ipv4Addr>,
 }
 
 /// The choice among adapters, without Windows. The adapter of a VPN is of
@@ -71,16 +78,27 @@ fn pick(adapters: &[Adapter]) -> Option<&Adapter> {
         .min_by_key(|a| a.metric)
 }
 
+/// A card with a gateway first, then by metric. Dial-up links may have none.
+fn pick_card(adapters: &[Adapter]) -> Option<&Adapter> {
+    adapters
+        .iter()
+        .filter(|a| {
+            let virtual_one = matches!(
+                a.kind,
+                IF_TYPE_PROP_VIRTUAL | IF_TYPE_SOFTWARE_LOOPBACK | IF_TYPE_TUNNEL
+            );
+            a.up && !virtual_one && a.dns.is_some()
+        })
+        .min_by_key(|a| (!a.gateway, a.metric))
+}
+
 /// Not knowing any category counts as a public network.
 fn all_private(categories: &[bool]) -> bool {
     !categories.is_empty() && categories.iter().all(|private| *private)
 }
 
 fn adapters() -> Vec<Adapter> {
-    let flags = GAA_FLAG_INCLUDE_GATEWAYS
-        | GAA_FLAG_SKIP_ANYCAST
-        | GAA_FLAG_SKIP_MULTICAST
-        | GAA_FLAG_SKIP_DNS_SERVER;
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     let mut size = 16 * 1024u32;
     // The list may grow between two calls.
     for _ in 0..4 {
@@ -120,6 +138,12 @@ unsafe fn read_list(mut next: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Adapter> {
                 gateway |= ipv4(&entry.Address).is_some_and(|a| !a.is_unspecified());
                 hop = entry.Next;
             }
+            let mut dns = None;
+            let mut server = adapter.FirstDnsServerAddress;
+            while let Some(entry) = server.as_ref() {
+                dns = dns.or_else(|| ipv4(&entry.Address).filter(|a| !a.is_unspecified()));
+                server = entry.Next;
+            }
             let Some(id) = adapter_id(adapter.AdapterName) else {
                 continue;
             };
@@ -130,6 +154,7 @@ unsafe fn read_list(mut next: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Adapter> {
                 gateway,
                 address: addresses.into_iter().find(Ipv4Addr::is_private),
                 metric: adapter.Ipv4Metric,
+                dns,
             });
         }
     }
@@ -224,6 +249,7 @@ mod tests {
             gateway: true,
             address: Some(Ipv4Addr::new(192, 168, 1, 20)),
             metric: 30,
+            dns: Some(Ipv4Addr::new(192, 168, 1, 1)),
         }
     }
 
@@ -278,6 +304,25 @@ mod tests {
         };
         assert_eq!(pick(&[adapter(1), wired.clone()]).map(|a| a.id), Some(2));
         assert_eq!(pick(&[wired, adapter(1)]).map(|a| a.id), Some(2));
+    }
+
+    #[test]
+    fn the_dns_server_is_never_taken_from_a_vpn() {
+        let vpn = Adapter {
+            kind: IF_TYPE_PROP_VIRTUAL,
+            metric: 1,
+            ..adapter(1)
+        };
+        let dial_up = Adapter {
+            kind: 23,
+            gateway: false,
+            metric: 1,
+            ..adapter(2)
+        };
+        assert_eq!(pick_card(std::slice::from_ref(&vpn)), None);
+        let all = [vpn.clone(), dial_up.clone(), adapter(3)];
+        assert_eq!(pick_card(&all).map(|a| a.id), Some(3));
+        assert_eq!(pick_card(&[vpn, dial_up]).map(|a| a.id), Some(2));
     }
 
     #[test]

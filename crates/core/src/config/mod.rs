@@ -431,6 +431,39 @@ mod tests {
         assert!(phone_probe(&link(XHTTP), &options()).is_err());
     }
 
+    /// The delay test runs in Vex's own process: the phone sends that past the tunnel.
+    #[test]
+    fn a_phone_never_tunnels_vex_itself() {
+        for mode in [AppMode::Except, AppMode::Only] {
+            let mut o = phone();
+            o.rules.app_mode = mode;
+            o.rules.apps = ["ir.reyden.vex", "com.a.one"]
+                .map(|name| App {
+                    path: name.into(),
+                    on: true,
+                })
+                .into();
+            o.rules.custom.push(Rule {
+                id: uuid::Uuid::new_v4(),
+                target: Match::App("ir.reyden.vex".into()),
+                action: Action::Vpn,
+                enabled: true,
+            });
+            let inbound = build(&link("trojan://p@example.com:443?security=tls"), &o)
+                .unwrap()
+                .processes
+                .remove(0)
+                .json["inbounds"][0]
+                .take();
+            let included = inbound["include_package"].to_string();
+            assert!(!included.contains("ir.reyden.vex"), "{inbound}");
+            if mode == AppMode::Except {
+                let excluded = inbound["exclude_package"].to_string();
+                assert!(excluded.contains("ir.reyden.vex"), "{inbound}");
+            }
+        }
+    }
+
     #[test]
     fn a_phone_sorts_apps_at_the_adapter() {
         let app = |name: &str| App {

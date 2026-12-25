@@ -199,7 +199,11 @@ describe("server gone from the list while in use", () => {
 });
 
 const home = () => screen.findByRole("heading", { level: 1, name: "Not connected" });
-const tab = (name: string) => screen.getByRole("tab", { name });
+const group = (name: string) => screen.getByRole("region", { name });
+const groups = () => screen.queryAllByRole("region").map((e) => e.dataset.group).filter(Boolean);
+const inGroup = (name: string, button: string) => fireEvent.click(within(group(name)).getByRole("button", { name: button }));
+/** The names of the servers in one card. */
+const rowsOf = (name: string) => [...group(name).querySelectorAll(".srv-row b")].map((b) => b.textContent);
 const card = () => document.querySelector<HTMLElement>(".usage")!;
 const paste = (target: Element, text: string) => fireEvent.paste(target, { clipboardData: { getData: () => text } });
 
@@ -210,25 +214,17 @@ function plan(change: Partial<Group>) {
   return data;
 }
 
-describe("home tabs", () => {
-  it("has a tab per group and one for loose servers, and remembers the choice", async () => {
+describe("home cards", () => {
+  it("lists every group as a card with its servers, loose servers last", async () => {
     mockBackend();
     render(<App />);
     await home();
-    expect(screen.getAllByRole("tab").map((b) => b.textContent)).toEqual(["Sample plan", "Testing", "My servers"]);
-    // The last used server is in the first group.
-    expect(tab("Sample plan").getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText(/^4 servers, updated /)).toBeTruthy();
-    fireEvent.click(tab("My servers"));
-    expect(screen.getByRole("button", { name: /^Sofia plain/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Istanbul/ })).toBeNull();
-    expect(card()).toBeNull();
-
-    cleanup();
-    await new Promise((done) => setTimeout(done, 20));
-    render(<App />);
-    await home();
-    expect(tab("My servers").getAttribute("aria-selected")).toBe("true");
+    expect(groups()).toEqual(["g1", "g2", "manual"]);
+    expect(within(group("Sample plan")).getByText(/^4 servers, updated /)).toBeTruthy();
+    expect(rowsOf("My servers")).toEqual(["Sofia plain"]);
+    expect(group("My servers").querySelector(".usage")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    for (const name of ["Update My servers", "Edit My servers", "Delete My servers", "Update Testing"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("choosing a server while disconnected does not connect, the connect button does", async () => {
@@ -268,12 +264,11 @@ describe("home tabs", () => {
     await waitFor(() => expect(backend.calls).toContainEqual(["connect", { id: "ist" }]));
   });
 
-  it("tests the delay of the servers on the tab", async () => {
+  it("tests the delay of the servers of one card", async () => {
     const backend = mockBackend();
     render(<App />);
     await home();
-    fireEvent.click(tab("Testing"));
-    click("Test delay");
+    inGroup("Testing", "Test delay in Testing");
     await waitFor(() => expect(backend.calls).toContainEqual(["test_latency", { ids: ["waw"] }]));
   });
 
@@ -281,23 +276,23 @@ describe("home tabs", () => {
     mockBackend();
     render(<App />);
     await home();
-    const rows = [...document.querySelectorAll(".srv-row")];
+    const rows = [...group("Sample plan").querySelectorAll(".srv-row")];
     expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["Frankfurt 2", "Istanbul", "Amsterdam", "Helsinki"]);
     expect(rows.map((row) => row.classList.contains("selected"))).toEqual([true, false, false, false]);
   });
 
-  it("sorts the servers and closes the list, and remembers both", async () => {
+  it("sorts the servers and closes a card, and remembers both", async () => {
     const data = sampleData();
     data.profiles.find((p) => p.id === "fra")!.latencyMs = null;
     mockBackend({ data });
     render(<App />);
     await home();
-    const names = () => [...document.querySelectorAll(".srv-row b")].map((b) => b.textContent);
+    const names = () => rowsOf("Sample plan");
     expect(names()).toEqual(["Frankfurt 2", "Istanbul", "Amsterdam", "Helsinki"]);
     fireEvent.click(screen.getByRole("button", { name: "Sort by: Added" }));
     fireEvent.click(screen.getByRole("option", { name: "Delay" }));
     expect(names()).toEqual(["Istanbul", "Amsterdam", "Helsinki", "Frankfurt 2"]);
-    const fold = () => document.querySelector<HTMLButtonElement>(".servers .fold")!;
+    const fold = () => group("Sample plan").querySelector<HTMLButtonElement>(".fold")!;
     fireEvent.click(fold());
     expect(fold().getAttribute("aria-expanded")).toBe("false");
     expect(names()).toEqual([]);
@@ -316,7 +311,7 @@ describe("home tabs", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Istanbul/ })).toBeNull());
   });
 
-  it("deletes the open group with its servers after asking", async () => {
+  it("deletes a group with its servers after asking", async () => {
     const backend = mockBackend();
     render(<App />);
     await home();
@@ -325,10 +320,36 @@ describe("home tabs", () => {
     expect(backend.names()).not.toContain("delete_group");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(sent(backend, "delete_group")).toEqual([{ id: "g1" }]));
-    await waitFor(() => expect(screen.queryByRole("tab", { name: "Sample plan" })).toBeNull());
-    // Servers without a group have no group to delete.
-    fireEvent.click(tab("My servers"));
-    expect(screen.queryByRole("button", { name: "Delete My servers" })).toBeNull();
+    await waitFor(() => expect(groups()).toEqual(["g2", "manual"]));
+  });
+
+  it("renames a group and moves it", async () => {
+    const backend = mockBackend();
+    render(<App />);
+    await home();
+    click("Edit Testing");
+    const dialog = await screen.findByRole("dialog", { name: "Edit group" });
+    const up = within(dialog).getByRole("button", { name: "Move up" });
+    fireEvent.click(up);
+    await waitFor(() => expect(groups()).toEqual(["g2", "g1", "manual"]));
+    expect(within(dialog).getByText("Place 1 of 2")).toBeTruthy();
+    expect(up.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(up);
+    expect(sent(backend, "move_group")).toEqual([{ id: "g2", up: true }]);
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), { target: { value: "Work" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(group("Work")).toBeTruthy());
+    expect(sent(backend, "save_group")).toEqual([{ group: { id: "g2", name: "Work", updateHours: 0 } }]);
+  });
+
+  it("shows the provider's notice as text and opens its link by group", async () => {
+    const backend = mockBackend({ data: plan({ announce: "<b>news</b>", announceUrl: "https://sub.example.org/news" }) });
+    render(<App />);
+    await home();
+    expect(within(group("Sample plan")).getByText("<b>news</b>")).toBeTruthy();
+    inGroup("Sample plan", "Open link");
+    await waitFor(() => expect(sent(backend, "open_announce_link")).toEqual([{ id: "g1" }]));
+    expect(within(group("Testing")).queryByRole("button", { name: "Open link" })).toBeNull();
   });
 
   it("draws the way of the traffic and the speed", async () => {
@@ -347,7 +368,7 @@ describe("home tabs", () => {
     await home();
     expect(screen.getByText(/Press Add/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
-    expect(screen.queryByRole("tab")).toBeNull();
+    expect(groups()).toEqual([]);
   });
 });
 
@@ -470,10 +491,10 @@ describe("subscription card", () => {
     const backend = mockBackend();
     render(<App />);
     await home();
-    for (const text of ["135.6 GB", "Used of 200 GB", "64.4 GB", "42 days"]) expect(card().textContent).toContain(text);
+    for (const text of ["64.4 GB / 200 GB", "42 days left"]) expect(card().textContent).toContain(text);
     expect(card().querySelector<HTMLElement>(".bar i")!.style.width).toBe("32%");
     expect(card().querySelector(".bad")).toBeNull();
-    click("Update");
+    click("Update Sample plan");
     await waitFor(() => expect(backend.calls).toContainEqual(["update_group", { id: "g1" }]));
   });
 
@@ -498,7 +519,7 @@ describe("subscription card", () => {
     render(<App />);
     await home();
     expect(card().textContent).toContain("1 GB");
-    for (const text of ["Data left", "Time left", "does not send"]) expect(card().textContent).not.toContain(text);
+    for (const text of ["/", "left", "does not send"]) expect(card().textContent).not.toContain(text);
     expect(card().querySelector(".bar")).toBeNull();
   });
 
@@ -506,7 +527,8 @@ describe("subscription card", () => {
     mockBackend({ data: plan({ usage: { upload: 0, download: 0, total: 0, expire: 0 } }) });
     render(<App />);
     await home();
-    expect(within(card()).getAllByText("Unlimited")).toHaveLength(2);
+    expect(card().textContent).toContain("0 B / Unlimited");
+    expect(card().textContent).toContain("No end date");
     expect(card().querySelector(".bad")).toBeNull();
     expect(card().querySelector(".bar")).toBeNull();
   });
@@ -515,7 +537,7 @@ describe("subscription card", () => {
     mockBackend({ data: plan({ usage: { ...sampleUsage(), download: 300 * 1024 ** 3, expire: 1000 } }) });
     render(<App />);
     await home();
-    expect([...card().querySelectorAll("b.bad")].map((e) => e.textContent)).toEqual(["0 B", "Expired"]);
+    expect([...card().querySelectorAll("b.bad")].map((e) => e.textContent)).toEqual(["304.4 GB / 200 GB", "Expired"]);
     expect(card().querySelector(".bar.bad")).toBeTruthy();
   });
 });
@@ -537,22 +559,12 @@ describe("update buttons", () => {
     expect(screen.getByText("4 servers, updated just now")).toBeTruthy();
   });
 
-  it("Update on servers added by hand tests them again", async () => {
-    const backend = mockBackend();
-    render(<App />);
-    await home();
-    fireEvent.click(tab("My servers"));
-    click("Update");
-    await waitFor(() => expect(backend.calls).toContainEqual(["test_latency", { ids: ["sof"] }]));
-    expect(backend.names()).not.toContain("update_group");
-  });
-
   it("shows why an update failed", async () => {
     mockBackend({ data: plan({ updateError: { code: "httpStatus", detail: "403" } }) });
     render(<App />);
     await home();
     expect(screen.getByRole("alert").textContent).toContain("403");
-    expect(tab("Sample plan").title).toContain("403");
+    expect(group("Sample plan").querySelector<HTMLElement>(".group-head .bad")!.title).toContain("403");
   });
 });
 
@@ -573,7 +585,7 @@ describe("add", () => {
     expect(await screen.findByText("Added 3 servers.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(backend.names()).toContain("add_clipboard");
-    expect(tab("Testing").getAttribute("aria-selected")).toBe("true");
+    expect(within(group("Testing")).getByRole("button", { expanded: true })).toBeTruthy();
   });
 
   it("offers the server links it found", async () => {
@@ -594,8 +606,7 @@ describe("add", () => {
     click("Add these");
     await waitFor(() => expect(backend.calls).toContainEqual(["add_text", { text: "trojan://made-up" }]));
     expect(await screen.findByText("Added 1 server.")).toBeTruthy();
-    // Loose servers are on "My servers".
-    expect(tab("My servers").getAttribute("aria-selected")).toBe("true");
+
   });
 
   it("keeps the other ways in the dialog", async () => {
@@ -998,7 +1009,7 @@ describe("on a phone", () => {
       render(<App />);
       await home();
       expect(document.querySelector(".board > .stack")?.querySelector(".servers")).toBeTruthy();
-      click("Test delay");
+      inGroup("Sample plan", "Test delay in Sample plan");
       await waitFor(() => expect(backend.calls).toContainEqual(["test_latency", { ids: ["fra", "ist", "ams", "hel"] }]));
       await waitFor(() => expect(document.querySelector(".servers .srv-list")?.textContent).toContain("90 ms"));
       click("Servers");

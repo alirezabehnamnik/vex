@@ -125,6 +125,12 @@ pub struct Group {
     /// What the provider last said about the subscription.
     #[serde(default)]
     pub usage: Option<Usage>,
+    /// The provider's notice to its users, cleaned and capped.
+    #[serde(default)]
+    pub announce: Option<String>,
+    /// Where the notice points. Only ever `http` or `https`.
+    #[serde(default)]
+    pub announce_url: Option<String>,
 }
 
 /// The `subscription-userinfo` header. Bytes and seconds since 1970. A field

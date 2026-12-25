@@ -1,7 +1,8 @@
 //! What only the PC has: the system proxy, the VPN helper, sharing with a
 //! phone, file dialogs, and the tests that need the engine programs.
 
-use std::net::ToSocketAddrs;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 use vex_core::config::Mode;
 use vex_core::import::{ImportError, decode_qr};
-use vex_core::model::Profile;
-use vex_core::probe::{CONCURRENCY, ProbeOptions, latency_all_with, speed_with};
+use vex_core::probe::{Bypass, CONCURRENCY, ProbeOptions, latency_all_with, speed_with};
 use vex_core::vpn::pipe::current_user;
 
 use super::{Ctx, blocking};
@@ -21,9 +21,10 @@ use crate::capture;
 use crate::error::AppError;
 use crate::language::text;
 use crate::library::{ImportSummary, probe_error};
+use crate::network;
 use crate::share::ShareView;
 use crate::state::State;
-use crate::vpn::{SetupAction, VpnSetup};
+use crate::vpn::{SetupAction, VpnSetup, service_folder};
 
 const MAX_IMAGE_FILE: u64 = 32 * 1024 * 1024;
 
@@ -101,26 +102,24 @@ impl Ctx {
         done
     }
 
-    /// How to test `p` past a Whole PC connection, if one is up.
-    fn probe_options(&self, p: &Profile) -> Result<ProbeOptions, AppError> {
-        let Some(live) = self.connection.options() else {
-            return Ok(ProbeOptions::default());
-        };
-        if live.mode != Mode::WholePc {
+    /// How to test past a Whole PC connection, if one is up.
+    fn probe_options(&self) -> Result<ProbeOptions, AppError> {
+        let live = self.connection.options();
+        if live.is_none_or(|live| live.mode != Mode::WholePc) {
             return Ok(ProbeOptions::default());
         }
-        if live.strict {
-            return Err(AppError::new("testStrict"));
-        }
-        // Through Windows, so the engine needs no lookup of its own.
-        let addresses = (p.server.as_str(), p.port)
-            .to_socket_addrs()
-            .map(|found| found.map(|a| a.ip()).collect())
-            .unwrap_or_default();
-        Ok(ProbeOptions {
-            bypass: Some(addresses),
-        })
+        past_tunnel(network::card_dns(), service_folder())
     }
+}
+
+/// The tunnel and the strict filters let the engine of the helper's folder
+/// out, and only that one, so the probe runs it.
+fn past_tunnel(dns: Option<Ipv4Addr>, folder: Option<PathBuf>) -> Result<ProbeOptions, AppError> {
+    let engines = folder.ok_or_else(|| AppError::new("vpnSetup"))?;
+    let dns = dns.map(|ip| SocketAddr::from((ip, 53)));
+    Ok(ProbeOptions {
+        bypass: Some(Bypass { dns, engines }),
+    })
 }
 
 #[tauri::command]
@@ -267,17 +266,8 @@ pub async fn import_nekoray(
 pub async fn test_latency(ctx: Managed<'_, Ctx>, ids: Vec<Uuid>) -> Result<(), AppError> {
     blocking(ctx, move |ctx| {
         let profiles = ctx.library.profiles(&ids);
-        // All in one mode, so the first refusal stands for all.
-        let probes = std::thread::scope(|scope| {
-            let lookups: Vec<_> = profiles
-                .iter()
-                .map(|p| scope.spawn(|| Ok((p.clone(), ctx.probe_options(p)?))))
-                .collect();
-            lookups
-                .into_iter()
-                .map(|l| l.join().map_err(|_| AppError::new("internal"))?)
-                .collect::<Result<Vec<_>, AppError>>()
-        })?;
+        let how = ctx.probe_options()?;
+        let probes = profiles.iter().map(|p| (p.clone(), how.clone())).collect();
         let results = latency_all_with(probes, &ctx.engine_dir, CONCURRENCY);
         ctx.take_latencies(&profiles, results);
         Ok(())
@@ -290,7 +280,7 @@ pub async fn test_latency(ctx: Managed<'_, Ctx>, ids: Vec<Uuid>) -> Result<(), A
 pub async fn test_speed(ctx: Managed<'_, Ctx>, id: Uuid) -> Result<f64, AppError> {
     blocking(ctx, move |ctx| {
         let p = ctx.library.profile(id)?;
-        let how = ctx.probe_options(&p)?;
+        let how = ctx.probe_options()?;
         let result = speed_with(&p, &ctx.engine_dir, &how).map_err(|e| probe_error(&e, &p));
         ctx.sink.emit(
             "probe",
@@ -328,4 +318,19 @@ pub async fn save_logs(app: AppHandle, ctx: Managed<'_, Ctx>) -> Result<bool, Ap
         Ok(true)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_past_the_tunnel_uses_the_helpers_engine_and_the_cards_dns() {
+        let folder = PathBuf::from("helper");
+        let how = past_tunnel(Some(Ipv4Addr::new(192, 168, 1, 1)), Some(folder.clone())).unwrap();
+        let direct = how.bypass.unwrap();
+        assert_eq!(direct.engines, folder);
+        assert_eq!(direct.dns, Some("192.168.1.1:53".parse().unwrap()));
+        assert!(past_tunnel(None, None).is_err());
+    }
 }

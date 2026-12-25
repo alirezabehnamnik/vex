@@ -50,18 +50,14 @@ export default function App() {
   const [cancelling, setCancelling] = useState(false);
   const [dismissed, setDismissed] = useState<ReadonlySet<AppError>>(new Set());
 
-  const [tab, setTab] = useState(() => localStorage.getItem("homeTab"));
+  /** The group just added, for Home to bring into view. */
+  const [jump, setJump] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [pending, setPending] = useState(0);
   const [results, setResults] = useState<ImportSummary[]>([]);
   const queue = useRef(Promise.resolve());
   const waiting = useRef(0);
   const adding = pending > 0;
-
-  const pickTab = useCallback((id: string) => {
-    localStorage.setItem("homeTab", id);
-    setTab(id);
-  }, []);
 
   const add = useCallback<Add>(
     (work, loose) => {
@@ -77,8 +73,8 @@ export default function App() {
           const summary = await work();
           if (summary) {
             setResults((all) => [...all, summary]);
-            if (summary.group) pickTab(summary.group);
-            else if (loose && summary.added > 0) pickTab(MANUAL);
+            if (summary.group) setJump(summary.group);
+            else if (loose && summary.added > 0) setJump(MANUAL);
           }
         } catch (e) {
           fail(e);
@@ -87,8 +83,10 @@ export default function App() {
         }
       });
     },
-    [setFailure, fail, pickTab],
+    [setFailure, fail],
   );
+
+  const clearJump = useCallback(() => setJump(null), []);
 
   useEffect(desktop, []);
 
@@ -279,7 +277,7 @@ export default function App() {
                 </p>
               </section>
             )}
-            {/* Home shows a failed subscription on its own tab. */}
+            {/* Home shows a failed subscription on its own card. */}
             {results.map(
               (result, i) =>
                 !(screen === "home" && result.group && result.error) && (
@@ -296,8 +294,8 @@ export default function App() {
                 onDisconnect={disconnect}
                 onReconnect={reconnect}
                 cancelling={cancelling}
-                tab={tab}
-                onTab={pickTab}
+                shown={jump}
+                onShown={clearJump}
                 onAdd={() => setAddOpen(true)}
                 adding={adding}
               />

@@ -32,8 +32,8 @@ export const sampleUsage = () => ({
 export function sampleData(): AppData {
   return {
     groups: [
-      { id: "g1", name: "Sample plan", hasSubscription: true, subscriptionHost: "sub.example.org", updateHours: 12, lastUpdate: 1798000000, updateError: null, usage: sampleUsage() },
-      { id: "g2", name: "Testing", hasSubscription: false, subscriptionHost: null, updateHours: null, lastUpdate: null, updateError: null, usage: null },
+      { id: "g1", name: "Sample plan", hasSubscription: true, subscriptionHost: "sub.example.org", updateHours: 12, lastUpdate: 1798000000, updateError: null, usage: sampleUsage(), announce: null, announceUrl: null },
+      { id: "g2", name: "Testing", hasSubscription: false, subscriptionHost: null, updateHours: null, lastUpdate: null, updateError: null, usage: null, announce: null, announceUrl: null },
     ],
     profiles: [
       server("fra", "Frankfurt 2", { security: "reality", transport: "XHTTP", engine: "Xray", latencyMs: 86, speedMbps: 74.2 }),
@@ -208,6 +208,22 @@ export function mockBackend(options: Options = {}) {
           vpn = "ready";
           void emit("vpnSetup", { state: vpn, open: false });
           return true;
+        case "move_group": {
+          const at = data.groups.findIndex((g) => g.id === a.id);
+          const to = at + (a.up ? -1 : 1);
+          if (at >= 0 && data.groups[to]) [data.groups[at], data.groups[to]] = [data.groups[to], data.groups[at]];
+          void emit("data", null);
+          return null;
+        }
+        case "save_group": {
+          const group = data.groups.find((g) => g.id === a.group.id);
+          if (group) group.name = a.group.name;
+          else data.groups.push({ id: `g${data.groups.length + 1}`, name: a.group.name, hasSubscription: false, subscriptionHost: null, updateHours: null, lastUpdate: null, updateError: null, usage: null, announce: null, announceUrl: null });
+          void emit("data", null);
+          return group?.id ?? data.groups[data.groups.length - 1].id;
+        }
+        case "open_announce_link":
+          return null;
         case "delete_group":
           data.groups = data.groups.filter((g) => g.id !== a.id);
           data.profiles = data.profiles.filter((p) => p.groupId !== a.id);

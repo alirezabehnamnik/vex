@@ -28,6 +28,7 @@ const PATHS = {
   search: "M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5",
   alert: "M12 3l10 17H2zM12 10v4M12 17h.1",
   chevron: "M9 5l7 7-7 7",
+  external: "M7 17L17 7M9 7h8v8",
   rules: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6",
   usage: "M4 20V11M10 20V4M16 20v-7M2 20h20",
   app: "M4 5h16v14H4zM4 9h16",

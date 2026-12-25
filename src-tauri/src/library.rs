@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vex_core::config::{BuildError, Mode, RunOptions, build, required_engine};
 use vex_core::engine::redact;
-use vex_core::import::{ImportResult, connection_key, import_nekoray, merge_group, parse_many};
+use vex_core::import::{
+    ImportResult, connection_key, import_nekoray, merge_group, parse_many, web_link,
+};
 use vex_core::model::{EngineKind, Group, Profile, Protocol, Security, Transport, Usage};
 use vex_core::rules::{Match, RuleError, Rules, normalize, normalize_apps};
 use vex_core::store::{Data, Language, Settings, Store, StoreError};
@@ -54,6 +56,8 @@ pub struct GroupView {
     pub last_update: Option<i64>,
     pub update_error: Option<AppError>,
     pub usage: Option<Usage>,
+    pub announce: Option<String>,
+    pub announce_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -379,6 +383,8 @@ impl Library {
                 last_update: None,
                 auto_name: true,
                 usage: None,
+                announce: None,
+                announce_url: None,
             });
             Ok(id)
         })
@@ -413,6 +419,8 @@ impl Library {
                         last_update: None,
                         auto_name: false,
                         usage: None,
+                        announce: None,
+                        announce_url: None,
                     });
                     data.groups.last_mut().expect("just pushed")
                 }
@@ -422,12 +430,42 @@ impl Library {
             group.name = name;
             group.update_hours = hours;
             if let Some(url) = url {
+                // A notice belongs to the address that sent it.
+                if group.subscription_url.as_deref() != Some(url.as_str()) {
+                    group.announce = None;
+                    group.announce_url = None;
+                }
                 group.subscription_url = Some(url).filter(|u| !u.is_empty());
             }
             Ok(group.id)
         })?;
         lock(&self.update_errors).remove(&id);
         Ok(id)
+    }
+
+    /// Moves a group one place up or down. At either end nothing changes.
+    pub fn move_group(&self, id: Uuid, up: bool) -> Result<(), AppError> {
+        self.change(|data| {
+            let from = data
+                .groups
+                .iter()
+                .position(|g| g.id == id)
+                .ok_or_else(|| AppError::new("notFound"))?;
+            let to = if up {
+                from.saturating_sub(1)
+            } else {
+                (from + 1).min(data.groups.len() - 1)
+            };
+            data.groups.swap(from, to);
+            Ok(())
+        })
+    }
+
+    /// The link of a group's notice.
+    pub fn announce_url(&self, group: Uuid) -> Option<String> {
+        let data = lock(&self.data);
+        let group = data.groups.iter().find(|g| g.id == group)?;
+        web_link(group.announce_url.as_deref()?)
     }
 
     pub fn delete_group(&self, id: Uuid) -> Result<(), AppError> {
@@ -490,12 +528,14 @@ impl Library {
             let failures = result.failures.clone();
             let usage = result.usage;
             let title = result.title.clone();
+            let notice = (result.announce.clone(), result.announce_url.clone());
             // A spent or expired plan often answers with an empty list.
             if result.profiles.is_empty() && usage.is_some() {
                 let title = title.clone();
+                let notice = notice.clone();
                 self.change(|data| {
                     if let Some(target) = data.groups.iter_mut().find(|g| g.id == group) {
-                        asked(target, now, usage, title);
+                        asked(target, now, usage, title, notice);
                     }
                     Ok(())
                 })?;
@@ -509,7 +549,7 @@ impl Library {
                     .iter_mut()
                     .find(|g| g.id == group)
                     .ok_or_else(|| AppError::new("notFound"))?;
-                asked(target, now, usage, title);
+                asked(target, now, usage, title, notice);
                 let mut merged = merge_group(&old, result)?;
                 merged.iter_mut().for_each(|p| p.group_id = group);
                 let added = merged.len();
@@ -677,9 +717,16 @@ fn forget_gone(data: &mut Data) {
 }
 
 /// What the provider's answer says about its group.
-fn asked(group: &mut Group, now: i64, usage: Option<Usage>, title: Option<String>) {
+fn asked(
+    group: &mut Group,
+    now: i64,
+    usage: Option<Usage>,
+    title: Option<String>,
+    notice: (Option<String>, Option<String>),
+) {
     group.last_update = Some(now);
     group.usage = usage;
+    (group.announce, group.announce_url) = notice;
     if let Some(title) = title.filter(|_| group.auto_name) {
         group.name = title;
     }
@@ -731,6 +778,8 @@ fn group_view(g: &Group, errors: &HashMap<Uuid, AppError>) -> GroupView {
         last_update: g.last_update,
         update_error: errors.get(&g.id).cloned(),
         usage: g.usage,
+        announce: g.announce.clone(),
+        announce_url: g.announce_url.clone(),
     }
 }
 
@@ -1124,6 +1173,8 @@ mod tests {
     fn fetched(title: Option<&str>, total: Option<u64>, body: &str) -> ImportResult {
         ImportResult {
             title: title.map(String::from),
+            announce: None,
+            announce_url: None,
             usage: total.map(|total| Usage {
                 total: Some(total),
                 ..Usage::default()
@@ -1186,6 +1237,48 @@ mod tests {
     }
 
     #[test]
+    fn a_name_of_the_users_own_outlives_later_titles() {
+        let library = library();
+        let id = library.add_subscription(URL).unwrap();
+        library
+            .apply_update(id, Ok(fetched(Some("Provider"), None, LINK)), None, 1)
+            .unwrap();
+        library
+            .save_group(GroupInput {
+                id: Some(id),
+                name: "Mine".into(),
+                subscription_url: None,
+                update_hours: Some(12),
+            })
+            .unwrap();
+        let mut again = fetched(Some("Provider"), None, LINK);
+        again.announce = Some("News".into());
+        library.apply_update(id, Ok(again), None, 2).unwrap();
+        let group = &library.view().groups[0];
+        assert_eq!(group.name, "Mine");
+        assert_eq!(group.announce.as_deref(), Some("News"));
+    }
+
+    #[test]
+    fn groups_move_and_stay_within_the_list() {
+        let library = library();
+        let a = library.add_subscription(URL).unwrap();
+        let b = library.add_subscription("https://example.net/b").unwrap();
+        let order = || {
+            let view = library.view();
+            view.groups.iter().map(|g| g.id).collect::<Vec<_>>()
+        };
+        library.move_group(b, true).unwrap();
+        assert_eq!(order(), [b, a]);
+        library.move_group(b, true).unwrap();
+        library.move_group(a, false).unwrap();
+        assert_eq!(order(), [b, a]);
+        library.move_group(b, false).unwrap();
+        assert_eq!(order(), [a, b]);
+        assert!(library.move_group(Uuid::new_v4(), true).is_err());
+    }
+
+    #[test]
     fn usage_is_taken_even_when_the_list_is_empty() {
         let library = library();
         let id = library.add_subscription(URL).unwrap();
@@ -1238,6 +1331,8 @@ mod tests {
             last_update: None,
             auto_name: false,
             usage: None,
+            announce: None,
+            announce_url: None,
         };
         let other = LINK.replace("example.com:443", "example.net:443");
         let mut result = parse_many(&format!("{LINK}\n{other}"));

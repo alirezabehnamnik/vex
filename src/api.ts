@@ -38,6 +38,9 @@ export type Group = {
   lastUpdate: number | null;
   updateError: AppError | null;
   usage: Usage | null;
+  /** The provider's notice. Their text: only ever shown as text. */
+  announce: string | null;
+  announceUrl: string | null;
 };
 
 /** What the provider says about a plan. 0 in `total` or `expire` is unlimited. */
@@ -130,6 +133,9 @@ export const api = {
   importQr: (source: "file" | "screen") => invoke<ImportSummary | null>("import_qr", { source }),
   importNekoray: () => invoke<ImportSummary | null>("import_nekoray"),
   saveGroup: (group: GroupInput) => invoke<string>("save_group", { group }),
+  moveGroup: (id: string, up: boolean) => invoke<void>("move_group", { id, up }),
+  /** Opens the link of a group's notice. The address stays on the other side. */
+  openAnnounceLink: (id: string) => invoke<void>("open_announce_link", { id }),
   deleteGroup: (id: string) => invoke<void>("delete_group", { id }),
   updateGroup: (id: string) => invoke<ImportSummary>("update_group", { id }),
   deleteProfiles: (ids: string[]) => invoke<void>("delete_profiles", { ids }),

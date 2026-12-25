@@ -221,6 +221,10 @@ pub async fn open_project_page() -> Result<(), AppError> {
 }
 
 fn open_own_page(url: &'static str) -> Result<(), AppError> {
+    open_web_page(url)
+}
+
+fn open_web_page(url: &str) -> Result<(), AppError> {
     #[cfg(windows)]
     let opened = crate::system::open_page(url);
     #[cfg(target_os = "android")]
@@ -343,6 +347,24 @@ pub async fn delete_group(ctx: Managed<'_, Ctx>, id: Uuid) -> Result<(), AppErro
         Ok(())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn move_group(ctx: Managed<'_, Ctx>, id: Uuid, up: bool) -> Result<(), AppError> {
+    blocking(ctx, move |ctx| {
+        ctx.library.move_group(id, up)?;
+        ctx.changed();
+        Ok(())
+    })
+    .await
+}
+
+/// Takes a group, not an address: only the stored web link of its notice is
+/// ever opened.
+#[tauri::command]
+pub async fn open_announce_link(ctx: Managed<'_, Ctx>, id: Uuid) -> Result<(), AppError> {
+    let url = ctx.library.announce_url(id);
+    open_web_page(&url.ok_or_else(|| AppError::new("openPage"))?)
 }
 
 #[tauri::command]

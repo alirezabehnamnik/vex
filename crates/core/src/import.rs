@@ -30,6 +30,8 @@ const MAX_REDIRECTS: usize = 10;
 /// Longest header value read from a subscription answer.
 const MAX_HEADER: usize = 4096;
 const MAX_TITLE: usize = 64;
+const MAX_ANNOUNCE: usize = 400;
+const MAX_LINK: usize = 500;
 /// Largest figure taken as real: what the screen's numbers hold exactly.
 const MAX_BYTE_COUNT: u64 = 1 << 53;
 /// The last second of year 9999.
@@ -43,6 +45,8 @@ pub struct ImportResult {
     pub usage: Option<Usage>,
     /// The provider's name for the subscription, cleaned.
     pub title: Option<String>,
+    pub announce: Option<String>,
+    pub announce_url: Option<String>,
 }
 
 impl ImportResult {
@@ -245,8 +249,9 @@ fn parse_usage(header: &str) -> Option<Usage> {
     Some(usage).filter(|u| *u != Usage::default())
 }
 
-/// The `profile-title` header, plain or `base64:`.
-fn parse_title(header: &[u8]) -> Option<String> {
+/// A header holding text, plain or `base64:`, cleaned and cut to `max`
+/// characters.
+fn parse_text(header: &[u8], max: usize) -> Option<String> {
     if header.len() > MAX_HEADER {
         return None;
     }
@@ -266,8 +271,17 @@ fn parse_title(header: &[u8]) -> Option<String> {
             && !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     };
     let clean: String = text.chars().filter(shown).collect();
-    let title: String = clean.trim().chars().take(MAX_TITLE).collect();
-    Some(title.trim_end().to_string()).filter(|t| !t.is_empty())
+    let text: String = clean.trim().chars().take(max).collect();
+    Some(text.trim_end().to_string()).filter(|t| !t.is_empty())
+}
+
+/// The address if it is a web one, and nothing else.
+pub fn web_link(text: &str) -> Option<String> {
+    if text.len() > MAX_LINK {
+        return None;
+    }
+    let url = reqwest::Url::parse(text.trim()).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.to_string())
 }
 
 /// System proxy settings are never used.
@@ -316,7 +330,11 @@ pub async fn fetch_subscription(
     let header = |name: &str| response.headers().get(name).map(|v| v.as_bytes());
     let usage =
         header("subscription-userinfo").and_then(|v| parse_usage(&String::from_utf8_lossy(v)));
-    let title = header("profile-title").and_then(parse_title);
+    let title = header("profile-title").and_then(|v| parse_text(v, MAX_TITLE));
+    let announce = header("announce").and_then(|v| parse_text(v, MAX_ANNOUNCE));
+    let announce_url = header("announce-url")
+        .and_then(|v| parse_text(v, MAX_LINK + 1))
+        .and_then(|v| web_link(&v));
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network)? {
         if body.len() + chunk.len() > MAX_BYTES {
@@ -328,6 +346,8 @@ pub async fn fetch_subscription(
     Ok(ImportResult {
         usage,
         title,
+        announce,
+        announce_url,
         ..parse_many(&String::from_utf8_lossy(&body))
     })
 }
@@ -504,6 +524,8 @@ fn new_group(name: String, subscription_url: Option<String>) -> Group {
         last_update: None,
         auto_name: false,
         usage: None,
+        announce: None,
+        announce_url: None,
     }
 }
 
@@ -1238,26 +1260,29 @@ mod tests {
 
     #[test]
     fn profile_title_is_decoded_cleaned_and_capped() {
-        assert_eq!(parse_title(b"My plan").as_deref(), Some("My plan"));
+        assert_eq!(
+            parse_text(b"My plan", MAX_TITLE).as_deref(),
+            Some("My plan")
+        );
         let encoded = format!(
             "base64:{}",
             STANDARD.encode("Plan \u{1F680}\r\n\u{7}x\u{202e}")
         );
         assert_eq!(
-            parse_title(encoded.as_bytes()).as_deref(),
+            parse_text(encoded.as_bytes(), MAX_TITLE).as_deref(),
             Some("Plan \u{1F680}x")
         );
         assert_eq!(
-            parse_title("é".repeat(500).as_bytes())
+            parse_text("é".repeat(500).as_bytes(), MAX_TITLE)
                 .unwrap()
                 .chars()
                 .count(),
             64
         );
         for junk in [&b""[..], b"   ", b"base64:!!!", b"base64:"] {
-            assert_eq!(parse_title(junk), None);
+            assert_eq!(parse_text(junk, MAX_TITLE), None);
         }
-        assert_eq!(parse_title(&[b'a'; 5000]), None);
+        assert_eq!(parse_text(&[b'a'; 5000], MAX_TITLE), None);
     }
 
     #[tokio::test]
@@ -1274,6 +1299,42 @@ mod tests {
 
         let r = fetch(ok(A)).await.unwrap();
         assert_eq!((r.title, r.usage), (None, None));
+        assert_eq!((r.announce, r.announce_url), (None, None));
+    }
+
+    #[tokio::test]
+    async fn the_announcement_is_cleaned_and_its_link_must_be_web() {
+        let answer = |headers: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\n{headers}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{A}",
+                A.len()
+            )
+            .into_bytes()
+        };
+        let r = fetch(answer(
+            "announce: base64:SGVsbG8=\r\nannounce-url: https://example.com/news",
+        ))
+        .await
+        .unwrap();
+        assert_eq!(r.announce.as_deref(), Some("Hello"));
+        assert_eq!(r.announce_url.as_deref(), Some("https://example.com/news"));
+
+        let long = format!("announce: {}", "a".repeat(2000));
+        let r = fetch(answer(&long)).await.unwrap();
+        assert_eq!(r.announce.unwrap().chars().count(), MAX_ANNOUNCE);
+
+        for link in [
+            "javascript:alert(1)",
+            "file:///c:/x.exe",
+            "tg://join",
+            "news",
+        ] {
+            let r = fetch(answer(&format!("announce-url: {link}")))
+                .await
+                .unwrap();
+            assert_eq!(r.announce_url, None, "{link}");
+        }
+        assert_eq!(web_link(&format!("https://a.io/{}", "x".repeat(600))), None);
     }
 
     #[test]

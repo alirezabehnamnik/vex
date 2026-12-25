@@ -2,8 +2,8 @@
 //! `latency` and `speed` block: call them from a blocking thread.
 
 use std::collections::VecDeque;
-use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
-use std::path::Path;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,10 +29,19 @@ pub const CONCURRENCY: usize = 5;
 /// The sender of `latency_all` results: once it is closed, nobody wants them.
 pub type Results = mpsc::UnboundedSender<(Uuid, Result<u32, String>)>;
 
+/// How a probe gets past a tunnel that carries the whole PC.
+#[derive(Debug, Clone)]
+pub struct Bypass {
+    /// The DNS server of the network card.
+    pub dns: Option<SocketAddr>,
+    /// Engines that the tunnel's own rules let out.
+    pub engines: PathBuf,
+}
+
 #[derive(Clone, Default)]
 pub struct ProbeOptions {
     /// Set while Whole PC is on so the probe skips the tunnel: the server's addresses, resolved beforehand.
-    pub bypass: Option<Vec<IpAddr>>,
+    pub bypass: Option<Bypass>,
 }
 
 pub fn latency(p: &Profile, engine_dir: &Path) -> Result<u32, String> {
@@ -223,18 +232,19 @@ impl Engines {
                 api_secret: Uuid::new_v4().to_string(),
                 ..Default::default()
             };
-            let plan = match &how.bypass {
-                Some(addresses) => {
+            let (plan, dir) = match &how.bypass {
+                Some(direct) => {
                     let egress = TunOptions {
                         egress_port: ports.0[3],
                         egress_user: Uuid::new_v4().to_string(),
                         egress_pass: Uuid::new_v4().to_string(),
                     };
-                    bypass(p, &o, &egress, addresses)
+                    let plan = bypass(p, &o, &egress, direct.dns);
+                    (plan, direct.engines.as_path())
                 }
-                None => build(p, &o),
-            }
-            .map_err(|e| redact(&e.to_string(), p))?;
+                None => (build(p, &o), dir),
+            };
+            let plan = plan.map_err(|e| redact(&e.to_string(), p))?;
             tries += 1;
             match start_unless(&plan, dir, &o, START_LIMIT, &cancelled) {
                 Ok(running) => return Ok(Self { running, ports }),
@@ -676,13 +686,40 @@ mod tests {
         assert!(hole.clients.try_recv().is_err());
     }
 
-    /// A name only the `hosts` server of the probe can answer: Windows cannot,
-    /// so a probe that asked it would fail.
+    /// Answers every A question with 127.0.0.1 and any other with nothing.
+    fn fake_dns() -> SocketAddr {
+        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = socket.local_addr().unwrap();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 512];
+            while let Ok((length, from)) = socket.recv_from(&mut buffer) {
+                // The question ends after the name, its type and its class.
+                let Some(end) = buffer[12..length].iter().position(|b| *b == 0) else {
+                    continue;
+                };
+                let end = 12 + end + 5;
+                let a = buffer[end - 4..end - 2] == [0, 1];
+                let mut reply = buffer[..end].to_vec();
+                reply[2..12].copy_from_slice(&[0x81, 0x80, 0, 1, 0, u8::from(a), 0, 0, 0, 0]);
+                if a {
+                    reply.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 127, 0, 0, 1]);
+                }
+                let _ = socket.send_to(&reply, from);
+            }
+        });
+        address
+    }
+
+    /// A name Windows cannot answer: only the server given to the probe can.
     #[test]
     fn bypass_probe_never_uses_system_dns() {
         const NAME: &str = "vex-server.invalid";
+        let dns = fake_dns();
         let how = ProbeOptions {
-            bypass: Some(vec![Ipv4Addr::LOCALHOST.into()]),
+            bypass: Some(Bypass {
+                dns: Some(dns),
+                engines: dir(),
+            }),
         };
         let server = vless_server(no_content(), json!({ "network": "tcp" }));
         let link = format!("vless://{ID}@{NAME}:{}?type=tcp", server.port());
@@ -701,22 +738,24 @@ mod tests {
             api_secret: "made-up-secret".into(),
             ..Default::default()
         };
-        let plan = bypass(&p, &o, &egress, &[Ipv4Addr::LOCALHOST.into()]).unwrap();
+        let plan = bypass(&p, &o, &egress, Some(dns)).unwrap();
         let config = &plan.processes[0].json;
         assert_eq!(
             config["dns"],
-            json!({ "servers": [{ "type": "hosts", "tag": "vex-hosts",
-                    "predefined": { NAME: ["127.0.0.1"] } }] })
+            json!({ "servers": [{ "type": "udp", "tag": "vex-direct-dns",
+                    "server": "127.0.0.1", "server_port": dns.port() }] })
         );
-        assert_eq!(config["route"]["default_domain_resolver"], "vex-hosts");
+        assert_eq!(config["route"]["default_domain_resolver"], "vex-direct-dns");
         assert_eq!(config["route"]["auto_detect_interface"], true);
+        let inbounds = config["inbounds"].as_array().unwrap();
+        assert!(inbounds.iter().all(|i| i["type"] != "tun"));
+        let text = config.to_string();
+        assert!(!text.contains(r#""type":"local""#), "{text}");
 
-        let result = latency_at(&p, &dir(), &how, URL, AMPLE, None);
+        // The engine folder of the probe is used, not the app's.
+        let result = latency_at(&p, Path::new("no-such-folder"), &how, URL, AMPLE, None);
         assert!(result.is_ok(), "{result:?}");
-        let unknown = ProbeOptions {
-            bypass: Some(Vec::new()),
-        };
-        assert!(latency_at(&p, &dir(), &unknown, URL, AMPLE, None).is_err());
+        assert!(bypass(&p, &o, &egress, None).is_err());
     }
 
     #[test]

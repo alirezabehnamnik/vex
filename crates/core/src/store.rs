@@ -417,6 +417,8 @@ mod tests {
                     total: Some(0),
                     expire: Some(2),
                 }),
+                announce: Some("News".into()),
+                announce_url: Some("https://example.com/".into()),
             }],
             settings: Settings {
                 language: Some(Language::Fa),

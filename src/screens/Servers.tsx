@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { api, type Group, type ImportSummary, type Profile, type State } from "../api";
-import { Banner } from "../components/Banner";
-import { Dialog } from "../components/Dialog";
+import { GroupCard, useFolded } from "../components/GroupCard";
+import { GroupDialog } from "../components/GroupDialog";
 import { Icon } from "../components/Icon";
 import { RemoveDialog } from "../components/RemoveDialog";
 import { Result } from "../components/Result";
@@ -26,26 +26,23 @@ export function Servers({ vex, onConnect, onPick, onDisconnect, onAdd, adding }:
   const data = vex.data!;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>("added");
-  const [picked, setPicked] = useState<string | null>(null);
   const [result, setResult] = useState<ImportSummary | null>(null);
   const { testing, testDelay } = useDelayTest(vex);
   const [speeding, setSpeeding] = useState<ReadonlySet<string>>(new Set());
   const [updating, setUpdating] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Group | "new" | null>(null);
+  /** The id of the group being edited, or "new". */
+  const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Profile | Group | null>(null);
+  const { folded, set: setFolded } = useFolded();
 
-  const group = data.groups.find((g) => g.id === picked);
-  const tab = group || picked === MANUAL ? picked : null;
-  const hasManual = data.profiles.some((p) => p.groupId === null);
   const needle = search.trim().toLowerCase();
   const list = sortServers(
-    data.profiles.filter(
-      (p) =>
-        (tab === null || (tab === MANUAL ? p.groupId === null : p.groupId === tab)) &&
-        (!needle || `${p.name} ${p.server} ${kind(p)}`.toLowerCase().includes(needle)),
-    ),
+    data.profiles.filter((p) => !needle || `${p.name} ${p.server} ${kind(p)}`.toLowerCase().includes(needle)),
     sort,
   );
+  const cards: { id: string; name: string; group?: Group }[] = data.groups.map((g) => ({ id: g.id, name: g.name, group: g }));
+  if (data.profiles.some((p) => p.groupId === null)) cards.push({ id: MANUAL, name: t("servers.manual") });
+  const editGroup = data.groups.find((g) => g.id === editing);
   const current = vex.state?.status === "connected" || vex.state?.status === "connecting" ? vex.state : null;
 
   function testSpeed(id: string) {
@@ -64,7 +61,7 @@ export function Servers({ vex, onConnect, onPick, onDisconnect, onAdd, adding }:
       .updateGroup(g.id)
       .then(setResult)
       .catch(() => {
-        // Kept on the group and shown under its name.
+        // Kept on the group and shown on its card.
       })
       .finally(() => setUpdating(null));
   }
@@ -101,80 +98,79 @@ export function Servers({ vex, onConnect, onPick, onDisconnect, onAdd, adding }:
           </button>
         </div>
 
-        {data.groups.length > 0 && (
-          <div className="chips" role="group" aria-label={t("servers.groupLabel")}>
-            <button className="chip" aria-pressed={tab === null} onClick={() => setPicked(null)}>
-              {t("servers.all")}
-            </button>
-            {data.groups.map((g) => (
-              <button key={g.id} className="chip" aria-pressed={tab === g.id} onClick={() => setPicked(g.id)}>
-                {g.updateError && <Icon name="alert" size={14} />}
-                {g.name}
-              </button>
-            ))}
-            {hasManual && (
-              <button className="chip" aria-pressed={tab === MANUAL} onClick={() => setPicked(MANUAL)}>
-                {t("servers.manual")}
-              </button>
-            )}
-          </div>
-        )}
-
-        {group && (
-          <div className="group-bar">
-            <p>
-              {plural("servers.count", data.profiles.filter((p) => p.groupId === group.id).length)}
-              {group.hasSubscription && (
-                <>
-                  {" · "}
-                  <span dir="ltr">{group.subscriptionHost}</span>
-                  {" · "}
-                  {group.lastUpdate
-                    ? t("servers.lastUpdate", { time: dateTime(group.lastUpdate) })
-                    : t("servers.neverUpdated")}
-                  {" · "}
-                  {group.updateHours ? t("servers.everyHours", { hours: group.updateHours }) : t("servers.noAuto")}
-                </>
-              )}
-            </p>
-            {group.hasSubscription && (
-              <button className="button" disabled={updating !== null} onClick={() => update(group)}>
-                <Icon name="refresh" /> {t(updating === group.id ? "servers.updating" : "servers.updateNow")}
-              </button>
-            )}
-            <button className="icon-button" aria-label={t("servers.editGroup")} title={t("servers.editGroup")} onClick={() => setEditing(group)}>
-              <Icon name="pencil" />
-            </button>
-            <button className="icon-button" aria-label={t("group.delete")} title={t("group.delete")} onClick={() => setRemoving(group)}>
-              <Icon name="trash" />
-            </button>
-            {group.updateError && <Banner error={group.updateError} />}
-          </div>
-        )}
-
-        {list.length === 0 ? (
-          <p className="empty">{t(data.profiles.length ? "servers.noMatch" : "servers.empty")}</p>
-        ) : (
-          <ul className="server-list">
-            {list.map((p) => (
-              <Row
-                key={p.id}
-                p={p}
-                state={current?.id === p.id ? current.status : "disconnected"}
-                selected={p.id === (current?.id ?? data.settings.lastProfile)}
-                testing={testing.has(p.id)}
-                speeding={speeding.has(p.id)}
-                onPick={() => onPick(p.id)}
-                onConnect={() => (current?.id === p.id ? onDisconnect() : onConnect(p.id))}
-                onSpeed={() => testSpeed(p.id)}
-                onRemove={() => setRemoving(p)}
-              />
-            ))}
-          </ul>
-        )}
       </section>
 
-      {editing && <GroupDialog group={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={setPicked} />}
+      {list.length === 0 && (needle || cards.length === 0) && (
+        <section className="card">
+          <p className="empty">{t(data.profiles.length ? "servers.noMatch" : "servers.empty")}</p>
+        </section>
+      )}
+      {cards.map(({ id, name, group }) => {
+        const own = list.filter((p) => (p.groupId ?? MANUAL) === id);
+        // A search shows what it found, whether or not the card was closed.
+        if (needle && own.length === 0) return null;
+        const ids = own.map((p) => p.id);
+        const open = !!needle || !folded.includes(id);
+        return (
+          <GroupCard
+            key={id}
+            id={id}
+            name={name}
+            meta={
+              <>
+                {plural("servers.count", data.profiles.filter((p) => (p.groupId ?? MANUAL) === id).length)}
+                {group?.hasSubscription && (
+                  <>
+                    {" · "}
+                    <bdi dir="ltr">{group.subscriptionHost}</bdi>
+                    {" · "}
+                    {group.lastUpdate ? t("servers.lastUpdate", { time: dateTime(group.lastUpdate) }) : t("servers.neverUpdated")}
+                    {" · "}
+                    {group.updateHours ? t("servers.everyHours", { hours: group.updateHours }) : t("servers.noAuto")}
+                  </>
+                )}
+              </>
+            }
+            group={group}
+            open={open}
+            onFold={() => setFolded(id, open)}
+            updating={updating === id}
+            locked={updating !== null}
+            onUpdate={() => group && update(group)}
+            testing={ids.some((x) => testing.has(x))}
+            canTest={ids.length > 0 && testing.size === 0}
+            onTest={() => testDelay(ids)}
+            onEdit={() => setEditing(id)}
+            onRemove={() => group && setRemoving(group)}
+            onFail={vex.fail}
+          >
+            {own.length === 0 ? (
+              <p className="empty">{t("home.emptyGroup")}</p>
+            ) : (
+              <ul className="server-list">
+                {own.map((p) => (
+                  <Row
+                    key={p.id}
+                    p={p}
+                    state={current?.id === p.id ? current.status : "disconnected"}
+                    selected={p.id === (current?.id ?? data.settings.lastProfile)}
+                    testing={testing.has(p.id)}
+                    speeding={speeding.has(p.id)}
+                    onPick={() => onPick(p.id)}
+                    onConnect={() => (current?.id === p.id ? onDisconnect() : onConnect(p.id))}
+                    onSpeed={() => testSpeed(p.id)}
+                    onRemove={() => setRemoving(p)}
+                  />
+                ))}
+              </ul>
+            )}
+          </GroupCard>
+        );
+      })}
+
+      {(editing === "new" || editGroup) && (
+        <GroupDialog group={editGroup ?? null} groups={data.groups} onClose={() => setEditing(null)} onSaved={(id) => setFolded(id, false)} />
+      )}
       {removing && <RemoveDialog item={removing} vex={vex} onClose={() => setRemoving(null)} />}
     </div>
   );
@@ -238,65 +234,5 @@ function Row({ p, state, selected, testing, speeding, onPick, onConnect, onSpeed
         <Icon name="trash" />
       </button>
     </li>
-  );
-}
-
-function GroupDialog({ group, onClose, onSaved }: { group: Group | null; onClose: () => void; onSaved: (id: string) => void }) {
-  const [name, setName] = useState(group?.name ?? "");
-  const [url, setUrl] = useState("");
-  const [removeUrl, setRemoveUrl] = useState(false);
-  const [hours, setHours] = useState(String(group?.updateHours ?? 0));
-  const [error, setError] = useState<{ code: string; detail: string | null } | null>(null);
-
-  function save(e: FormEvent) {
-    e.preventDefault();
-    api
-      .saveGroup({
-        id: group?.id,
-        name,
-        // Left out keeps the stored address; "" removes it.
-        subscriptionUrl: removeUrl ? "" : url.trim() || undefined,
-        updateHours: Math.max(0, Math.floor(Number(hours) || 0)),
-      })
-      .then((id) => {
-        onSaved(id);
-        onClose();
-      }, setError);
-  }
-
-  return (
-    <Dialog title={t(group ? "group.edit" : "group.new")} onClose={onClose}>
-      <form onSubmit={save}>
-        <label className="field">
-          <span>{t("group.name")}</span>
-          <input data-first value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>{t("group.url")}</span>
-          <input type="url" dir="ltr" disabled={removeUrl} value={url} onChange={(e) => setUrl(e.target.value)} />
-        </label>
-        {group?.hasSubscription && (
-          <>
-            <p className="hint">{t("group.keepUrl", { host: group.subscriptionHost ?? "" })}</p>
-            <label className="check">
-              <input type="checkbox" checked={removeUrl} onChange={(e) => setRemoveUrl(e.target.checked)} /> {t("group.removeUrl")}
-            </label>
-          </>
-        )}
-        <label className="field">
-          <span>{t("group.hours")}</span>
-          <input type="number" min={0} max={720} value={hours} onChange={(e) => setHours(e.target.value)} />
-        </label>
-        {error && <Banner error={error} />}
-        <div className="actions">
-          <button type="button" className="button" onClick={onClose}>
-            {t("common.cancel")}
-          </button>
-          <button type="submit" className="button primary">
-            {t("common.save")}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }
