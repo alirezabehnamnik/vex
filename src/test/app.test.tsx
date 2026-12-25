@@ -1204,14 +1204,79 @@ describe("credit in Settings", () => {
 describe("update check", () => {
   const notice = () => screen.queryByText("Vex 0.3.0 is available.");
 
-  it("tells of a newer release at start and opens the release page", async () => {
+  it("tells of a newer release at start, and installs nothing by itself", async () => {
     const backend = mockBackend({ release: "0.3.0" });
     render(<App />);
     await waitFor(() => expect(notice()).toBeTruthy());
-    click("Open release page");
-    await waitFor(() => expect(sent(backend, "open_release_page")).toHaveLength(1));
+    expect(screen.getByText("Vex disconnects, installs it and opens again.")).toBeTruthy();
     click("Dismiss");
     expect(notice()).toBeNull();
+    expect(backend.names()).not.toContain("install_update");
+  });
+
+  it("shows how far the download is, on every screen", async () => {
+    const backend = mockBackend({ release: "0.3.0", updateTo: 48 });
+    render(<App />);
+    await waitFor(() => expect(notice()).toBeTruthy());
+    click("Update");
+    expect(await screen.findByText("48%")).toBeTruthy();
+    expect(screen.getByText("Downloading Vex 0.3.0")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("48");
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await go("Settings");
+    expect(screen.getByText("48%")).toBeTruthy();
+    await act(() => emit("update", 100));
+    expect(screen.getByText("Installing Vex 0.3.0")).toBeTruthy();
+    expect(sent(backend, "install_update")).toHaveLength(1);
+  });
+
+  it("says why an update failed, and offers the release page and another try", async () => {
+    const backend = mockBackend({ release: "0.3.0", updateError: { code: "updateNotGenuine", detail: null } });
+    render(<App />);
+    await waitFor(() => expect(notice()).toBeTruthy());
+    click("Update");
+    expect((await screen.findByRole("alert")).textContent).toContain("The file is not signed by Vex, so it was not installed.");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    click("Open release page");
+    await waitFor(() => expect(sent(backend, "open_release_page")).toHaveLength(1));
+    click("Try again");
+    await waitFor(() => expect(sent(backend, "install_update")).toHaveLength(2));
+    await screen.findByRole("alert");
+    click("Dismiss");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows what Windows said when the installer did not start", async () => {
+    mockBackend({ release: "0.3.0", updateError: { code: "updateInstall", detail: "access denied" } });
+    render(<App />);
+    await waitFor(() => expect(notice()).toBeTruthy());
+    click("Update");
+    expect(await screen.findByText("access denied")).toBeTruthy();
+  });
+
+  it("offers the update again on a phone, where the user may say no to Android", async () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 14; wv)");
+    try {
+      const backend = mockBackend({ release: "0.3.0" });
+      render(<App />);
+      expect(await screen.findByText("Android asks you before it installs it.")).toBeTruthy();
+      click("Update");
+      await waitFor(() => expect(sent(backend, "install_update")).toHaveLength(1));
+      expect(await screen.findByRole("button", { name: "Update" })).toBeTruthy();
+    } finally {
+      agent.mockRestore();
+    }
+  });
+
+  it("reads right in Persian", async () => {
+    const data = sampleData();
+    data.settings.language = "fa";
+    mockBackend({ data, release: "0.3.0", updateTo: 48 });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: fa.update.install }));
+    expect(await screen.findByText("۴۸٪")).toBeTruthy();
+    expect(screen.getByText("در حال دانلود نسخه \u20680.3.0\u2069")).toBeTruthy();
   });
 
   it.each([{}, { releaseFails: true }])("says nothing at start otherwise %#", async (options) => {

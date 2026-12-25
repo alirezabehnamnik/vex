@@ -7,6 +7,7 @@ import { Icon } from "./components/Icon";
 import { Result } from "./components/Result";
 import { SetupVpn } from "./components/SetupVpn";
 import { TitleBar } from "./components/TitleBar";
+import { UpdateNotice, useUpdate } from "./components/UpdateNotice";
 import { desktop } from "./desktop";
 import { setLanguage, t } from "./i18n";
 import { phone } from "./phone";
@@ -90,15 +91,7 @@ export default function App() {
 
   useEffect(desktop, []);
 
-  /** A newer release, until its notice is closed. */
-  const [release, setRelease] = useState<string | null>(null);
-  // Nothing is said when the check at start finds nothing or fails.
-  useEffect(() => {
-    api.checkUpdate().then(
-      (version) => version && setRelease(version),
-      () => {},
-    );
-  }, []);
+  const update = useUpdate();
 
   // Ctrl+V outside a text field adds what was copied, unless a dialog is asking
   // for something else.
@@ -259,17 +252,7 @@ export default function App() {
             {error && !dismissed.has(error) && <Banner error={error} onDismiss={() => dismiss(error)} />}
             {data?.notices.map((n, i) => !dismissed.has(n) && <Banner key={i} error={n} onDismiss={() => dismiss(n)} />)}
             {failure && !dismissed.has(failure) && !shown && <Banner error={failure} onDismiss={() => setFailure(null)} />}
-            {release && (
-              <section className="notice" role="status">
-                <p>{t("update.available", { version: release })}</p>
-                <button className="button primary" onClick={() => api.openReleasePage().catch(fail)}>
-                  {t("update.open")}
-                </button>
-                <button className="button" onClick={() => setRelease(null)}>
-                  {t("common.dismiss")}
-                </button>
-              </section>
-            )}
+            <UpdateNotice update={update} onFail={fail} />
             {adding && (
               <section className="card result" role="status">
                 <p>
@@ -304,7 +287,7 @@ export default function App() {
             ) : screen === "usage" ? <Usage vex={vex} /> : screen === "logs" ? (
               <Logs vex={vex} />
             ) : (
-              <Settings vex={vex} onReconnect={reconnect} onRelease={setRelease} />
+              <Settings vex={vex} onReconnect={reconnect} onRelease={update.found} />
             )}
           </div>
         </main>

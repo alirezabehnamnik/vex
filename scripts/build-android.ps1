@@ -96,7 +96,7 @@ try {
     Invoke-Step (Join-Path $tools 'apksigner.bat') @('verify', $built[0].FullName)
 
     $version = (Get-Content -LiteralPath 'src-tauri\tauri.conf.json' -Raw | ConvertFrom-Json).version
-    $name = "Vex_${version}_arm64-debugkey.apk"
+    $name = "Vex_${version}_android-arm64.apk"
     $out = Join-Path $target $Output
     if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $out | Out-Null

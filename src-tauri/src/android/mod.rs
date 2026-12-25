@@ -4,10 +4,11 @@ mod bridge;
 mod launcher;
 mod probe;
 
+use std::fs;
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -25,13 +26,17 @@ use crate::library::{Autostart, Library};
 use crate::state::{Connection, Sink, State};
 use crate::update_subscriptions;
 
-pub use bridge::{add_tile, app_info, installed_apps, open_page};
+pub use bridge::{add_tile, app_info, installed_apps, may_install, open_page};
 pub use probe::latency;
 
 static CORE: Mutex<Option<Ctx>> = Mutex::new(None);
 
 /// Set while Tauri runs, which is from the first time the screen opens.
 static UI: Mutex<Option<AppHandle>> = Mutex::new(None);
+
+/// The new version, while Android's installer reads it. `file_paths.xml` names
+/// its folder.
+static UPDATE: OnceLock<PathBuf> = OnceLock::new();
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -54,6 +59,9 @@ fn start(folders: Folders) -> Result<(), AppError> {
     if core.is_some() {
         return Ok(());
     }
+    // From an update that is done by now, or was given up.
+    let update = UPDATE.get_or_init(|| folders.files.join("update").join("Vex.apk"));
+    let _ = fs::remove_file(update);
     let store = Store::open(&folders.files, Box::new(bridge::Keystore))?;
     let library = Arc::new(Library::new(store, Arc::new(Nothing)));
     if library.settings().mode != Mode::WholePc {
@@ -89,6 +97,18 @@ fn start(folders: Folders) -> Result<(), AppError> {
     });
     thread::spawn(move || update_subscriptions(&ctx));
     Ok(())
+}
+
+/// Hands a new version to Android's installer. `file` must have been checked.
+pub fn install(file: &[u8]) -> Result<(), String> {
+    let path = UPDATE.get().ok_or("not started")?;
+    path.parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(path, file))
+        .map_err(|error| error.to_string())?;
+    bridge::install(&path.to_string_lossy())
+        .then_some(())
+        .ok_or_else(|| "no installer".into())
 }
 
 /// What a phone does not have: a system proxy, and starting with Windows.
@@ -171,6 +191,7 @@ pub fn run() {
         .manage(ctx)
         .invoke_handler(tauri::generate_handler![
             commands::check_update,
+            commands::phone::install_update,
             commands::open_release_page,
             commands::open_project_page,
             commands::get_state,

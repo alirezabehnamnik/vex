@@ -35,6 +35,8 @@ qrcode = { version = "0.15.0", default-features = false }
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
+# Installs the update. The program itself does the talking to the window.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 # Whether a network is Private: Windows tells it through COM only.
 windows = { version = "0.62.2", features = [
     "Win32_Networking_NetworkListManager",

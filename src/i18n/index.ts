@@ -41,6 +41,6 @@ export function errorText(error: AppError): string {
 
 /** What the engine or system said, when it adds to the translated text. */
 export function errorDetail(error: AppError): string | null {
-  const says = ["engineExited", "engineSpawn", "tunnelFailed", "unsupported", "test", "store", "proxy", "autostart", "saveFailed"];
+  const says = ["engineExited", "engineSpawn", "tunnelFailed", "unsupported", "test", "store", "proxy", "autostart", "saveFailed", "updateInstall"];
   return says.includes(error.code) && error.detail ? error.detail : null;
 }

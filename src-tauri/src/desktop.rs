@@ -163,8 +163,10 @@ pub fn run() {
             show_window(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             commands::check_update,
+            commands::desktop::install_update,
             commands::open_release_page,
             commands::open_project_page,
             commands::get_state,

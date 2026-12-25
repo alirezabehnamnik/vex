@@ -4,11 +4,14 @@ import android.Manifest
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +32,12 @@ class MainActivity : TauriActivity() {
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         askForVpn()
     }
+
+    private val installs = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        answer(packageManager.canRequestPackageInstalls())
+    }
+
+    private var inFront = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Before the window, whose first page asks for the data.
@@ -53,6 +62,17 @@ class MainActivity : TauriActivity() {
         webView.isHorizontalScrollBarEnabled = false
     }
 
+    override fun onResume() {
+        super.onResume()
+        inFront = true
+        openInstaller()
+    }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
         answer(false)
         if (Bridge.screen === this) Bridge.screen = null
@@ -60,24 +80,31 @@ class MainActivity : TauriActivity() {
     }
 
     /** Asks for the notification and the VPN. Blocks until the user has answered. */
-    fun consent(): Boolean {
-        val asked = CompletableFuture<Boolean>()
-        runOnUiThread {
-            answer(false)
-            if (isDestroyed) {
-                asked.complete(false)
-                return@runOnUiThread
-            }
-            asking = asked
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                askForVpn()
-            }
+    fun consent(): Boolean = ask {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            askForVpn()
         }
-        return asked.get()
+    }
+
+    /** Whether Vex may open the installer. Opens the setting if not, and blocks until the user is back. */
+    fun mayInstall(): Boolean = packageManager.canRequestPackageInstalls() || ask {
+        try {
+            installs.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        } catch (_: ActivityNotFoundException) {
+            answer(false)
+        }
+    }
+
+    /** Opens the installer that waits, if any. Android ignores it from the background, so that waits for `onResume`. */
+    fun openInstaller() = runOnUiThread {
+        if (inFront) {
+            Bridge.installer?.let(::startActivity)
+            Bridge.installer = null
+        }
     }
 
     /** False also where Android cannot ask, before version 13. */
@@ -98,6 +125,21 @@ class MainActivity : TauriActivity() {
             }
         }
         return added.get()
+    }
+
+    /** Runs `question` on the main thread, and blocks until something calls `answer`. */
+    private fun ask(question: () -> Unit): Boolean {
+        val asked = CompletableFuture<Boolean>()
+        runOnUiThread {
+            answer(false)
+            if (isDestroyed) {
+                asked.complete(false)
+            } else {
+                asking = asked
+                question()
+            }
+        }
+        return asked.get()
     }
 
     private fun askForVpn() {

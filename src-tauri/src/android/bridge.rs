@@ -173,6 +173,28 @@ pub fn app_info(package: &str) -> Option<App> {
     serde_json::from_str(&json.ok()??).ok()
 }
 
+/// Whether Android lets Vex open its installer. Sends the user to the setting
+/// if not, and blocks until they are back.
+pub fn may_install() -> bool {
+    call(|env, class| env.call_static_method(class, "mayInstall", "()Z", &[])?.z()).unwrap_or(false)
+}
+
+/// Opens Android's installer with the app at `path`, now or once Vex is in
+/// front. False if the phone has none.
+pub fn install(path: &str) -> bool {
+    call(|env, class| {
+        let path = env.new_string(path)?;
+        env.call_static_method(
+            class,
+            "install",
+            "(Ljava/lang/String;)Z",
+            &[JValue::Object(&path)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
 /// Opens a web page in the phone's browser.
 pub fn open_page(url: &str) -> bool {
     call(|env, class| {

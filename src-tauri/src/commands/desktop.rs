@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Manager, State as Managed};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 use uuid::Uuid;
 use vex_core::config::Mode;
 use vex_core::import::{ImportError, decode_qr};
@@ -120,6 +121,32 @@ fn past_tunnel(dns: Option<Ipv4Addr>, folder: Option<PathBuf>) -> Result<ProbeOp
     Ok(ProbeOptions {
         bypass: Some(Bypass { dns, engines }),
     })
+}
+
+/// Downloads the new version and runs its installer, which starts Vex again.
+/// Only returns if that fails.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, ctx: Managed<'_, Ctx>) -> Result<(), AppError> {
+    let failed =
+        |error: tauri_plugin_updater::Error| AppError::with("updateInstall", error.to_string());
+    let (release, file) = ctx.download_update().await?;
+    let update = app
+        .updater_builder()
+        // It would start the new Vex with the arguments of this one, and so
+        // hidden after a start with Windows. `/R` alone starts it with none.
+        .restart_after_install(false)
+        .installer_arg("/R")
+        .build()
+        .and_then(|updater| updater.restore_update(release.list))
+        .map_err(failed)?
+        .ok_or_else(|| AppError::new("updateInstall"))?;
+    blocking(ctx, move |ctx| {
+        ctx.share.stop();
+        // This also puts the system proxy back.
+        ctx.connection.disconnect();
+        update.install(file).map_err(failed)
+    })
+    .await
 }
 
 #[tauri::command]

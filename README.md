@@ -10,6 +10,9 @@ Vex is a client only: you need a server or a subscription of your own.
 **[Get the latest version](https://github.com/alirezabehnamnik/vex/releases/latest)**: the
 `.exe` file is for Windows, the `.apk` file is for Android.
 
+From version 0.2.2 on, Vex tells you about a new version and installs it when you press
+Update. It checks first that the file is signed with Vex's own key.
+
 ## Platforms
 
 - Windows 10 and 11, 64-bit.
@@ -93,6 +96,9 @@ powershell -ExecutionPolicy Bypass -File scripts/build-android.ps1 -Downloads <f
 Build `libbox.aar` with `bash scripts/build-libbox.sh` (its header lists what it expects) and
 pass its SHA-256 as `-LibboxSha256`, because `build-android.ps1` accepts only a file with the
 expected checksum. The result is an APK signed with the debug key of your PC.
+
+`scripts/sign-release.ps1` signs both files for the updater and writes `latest.json`. It needs
+the private key of the releases; you do not need it to build or run Vex.
 
 ## Contributing
 

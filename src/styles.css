@@ -74,7 +74,10 @@ h2 small{font:var(--text-sm) var(--font-text);color:var(--mute)}
 .hint{color:var(--mute);font-size:var(--text-sm)}
 
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--surface);border:1.5px solid var(--sun);border-radius:var(--r-card);padding:10px 14px}
-.notice p{margin-inline-end:auto}
+.notice>p,.notice>div{margin-inline-end:auto}
+.notice>div{flex:1 1 220px}
+.notice>.bar{flex:1 0 100%}
+.phone .notice>div{flex-basis:100%}
 .listbox{position:relative;flex:none;max-width:100%}
 .listbox>button{max-width:100%;min-width:96px;justify-content:space-between;background:var(--bg)}
 .listbox>button span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

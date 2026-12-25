@@ -4,7 +4,7 @@ resolver = "3"
 
 # The app and its service only work together at the same version.
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 
 [profile.release]
 codegen-units = 1

@@ -13,6 +13,7 @@ import android.net.VpnService
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -45,6 +46,10 @@ object Bridge {
 
     @Volatile
     var screen: MainActivity? = null
+
+    /** Android's installer with a new version, until the screen has opened it. */
+    @Volatile
+    var installer: Intent? = null
 
     init {
         System.loadLibrary("vex_lib")
@@ -105,6 +110,22 @@ object Bridge {
     /** Asks the user to add the tile, and blocks until they have answered. True once it is there. */
     @JvmStatic
     fun addTile(): Boolean = screen?.addTile() == true
+
+    @JvmStatic
+    fun mayInstall(): Boolean = screen?.mayInstall() == true
+
+    /** Opens Android's installer with the file. False if the phone has none. */
+    @JvmStatic
+    fun install(path: String): Boolean {
+        val file = FileProvider.getUriForFile(context, "${context.packageName}.update", File(path))
+        val open = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(file, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (open.resolveActivity(context.packageManager) == null) return false
+        installer = open
+        screen?.openInstaller()
+        return true
+    }
 
     @JvmStatic
     fun stopVpn(session: Long) {

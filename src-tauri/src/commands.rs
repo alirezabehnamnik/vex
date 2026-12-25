@@ -17,7 +17,7 @@ use vex_core::config::Mode;
 use vex_core::import::fetch_subscription;
 use vex_core::model::Profile;
 use vex_core::rules::Rules;
-use vex_core::update::{PROJECT_PAGE, RELEASE_PAGE, newer_release};
+use vex_core::update::{self, PROJECT_PAGE, RELEASE_PAGE, Release, UpdateError, newer_release};
 use vex_core::usage::View;
 
 use crate::apps::{self, App};
@@ -157,6 +157,27 @@ impl Ctx {
         Ok(summary)
     }
 
+    /// The newer release and its file, checked but not yet used. Each percent
+    /// of the way is an `update` event.
+    pub async fn download_update(&self) -> Result<(Release, Vec<u8>), AppError> {
+        let failed = |error| {
+            AppError::new(match error {
+                UpdateError::Network => "updateDownload",
+                UpdateError::NotGenuine => "updateNotGenuine",
+            })
+        };
+        let release = newer_release(self.connection.proxy_port())
+            .await
+            .map_err(failed)?
+            .ok_or_else(|| AppError::new("updateDownload"))?;
+        let via = self.connection.proxy_port();
+        let tell = |percent| self.sink.emit("update", json!(percent));
+        let file = update::download(&release, via, tell)
+            .await
+            .map_err(failed)?;
+        Ok((release, file))
+    }
+
     pub fn offer_clipboard(&self) -> Offer {
         let mut text = self.clipboard.text().unwrap_or_default();
         // Copied for a phone, not to be added here.
@@ -205,6 +226,7 @@ pub async fn check_update(ctx: Managed<'_, Ctx>) -> Result<Option<String>, AppEr
     let via = ctx.connection.proxy_port();
     newer_release(via)
         .await
+        .map(|release| release.map(|release| release.version))
         .map_err(|_| AppError::new("network"))
 }
 

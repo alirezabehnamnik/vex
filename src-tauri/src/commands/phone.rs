@@ -1,4 +1,4 @@
-//! What a phone does in its own way: the latency test, and the tile.
+//! What a phone does in its own way: updates, the latency test, and the tile.
 
 use tauri::State as Managed;
 use uuid::Uuid;
@@ -7,6 +7,21 @@ use vex_core::probe::{CONCURRENCY, latency_each};
 use super::{Ctx, blocking};
 use crate::android;
 use crate::error::AppError;
+
+/// Downloads the new version and opens Android's installer with it, which asks
+/// the user and then ends this Vex. Returns once the installer may open.
+#[tauri::command]
+pub async fn install_update(ctx: Managed<'_, Ctx>) -> Result<(), AppError> {
+    // Asked first: Android may end Vex when the user changes the setting.
+    if !blocking(ctx.clone(), |_| Ok(android::may_install())).await? {
+        return Err(AppError::new("updateNotAllowed"));
+    }
+    let (_, file) = ctx.download_update().await?;
+    blocking(ctx, move |_| {
+        android::install(&file).map_err(|error| AppError::with("updateInstall", error))
+    })
+    .await
+}
 
 /// Resolves when every server is tested; each result is also a `probe` event.
 #[tauri::command]

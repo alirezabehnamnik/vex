@@ -251,6 +251,10 @@
     "nothingFound": "No servers were found. Any servers you had are kept.",
     "invalidUrl": "Enter a web address that starts with http or https.",
     "network": "Could not reach the address.",
+    "updateDownload": "Could not download the new version. Try again, or get it from the release page.",
+    "updateNotGenuine": "The file is not signed by Vex, so it was not installed. Get the new version from the release page.",
+    "updateNotAllowed": "Android does not let Vex install apps yet. Try again and allow it, or get the new version from the release page.",
+    "updateInstall": "Could not install the new version. Get it from the release page.",
     "httpStatus": "The address answered with error {detail}.",
     "tooLarge": "That is too large to read.",
     "badImage": "Could not read that picture.",
@@ -347,7 +351,13 @@
     "found": "A new version is available.",
     "failed": "Could not check for updates.",
     "available": "Vex {version} is available.",
-    "open": "Open release page"
+    "open": "Open release page",
+    "note": "Vex disconnects, installs it and opens again.",
+    "install": "Update",
+    "again": "Try again",
+    "downloading": "Downloading Vex {version}",
+    "percent": "{percent}%",
+    "installing": "Installing Vex {version}"
   },
   "usage": {
     "timeLeft": "{time} left",
@@ -433,6 +443,7 @@
     "apps_note": "Apps outside the VPN connect as if Vex were off.",
     "apps_search": "Search apps",
     "apps_noMatch": "No app matches this search.",
-    "apps_none": "No apps were found."
+    "apps_none": "No apps were found.",
+    "update_note": "Android asks you before it installs it."
   }
 }

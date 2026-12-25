@@ -118,6 +118,8 @@ export type SettingsInput = Pick<Settings, "mixedPort" | "startWithWindows" | "a
 export const api = {
   /** The newer version on GitHub, or null. Fails if it could not be asked. */
   checkUpdate: () => invoke<string | null>("check_update"),
+  /** Downloads it, checks it and starts its installer. Each percent is an `update` event. On Windows this ends Vex. */
+  installUpdate: () => invoke<void>("install_update"),
   /** Phone only. Asks to add the Quick Settings tile; whether it is there now. */
   addTile: () => invoke<boolean>("add_tile"),
   openReleasePage: () => invoke<void>("open_release_page"),
@@ -163,7 +165,7 @@ export const api = {
 };
 
 /** `refused` is a connect that failed and left the current connection as it was. */
-type Events = { state: State; refused: AppError; log: LogLine; traffic: Traffic; probe: Probe; data: null; vpnSetup: { state: VpnSetup; open: boolean }; share: null };
+type Events = { state: State; refused: AppError; log: LogLine; traffic: Traffic; probe: Probe; data: null; vpnSetup: { state: VpnSetup; open: boolean }; share: null; update: number };
 
 export function on<K extends keyof Events>(event: K, handler: (payload: Events[K]) => void) {
   return listen<Events[K]>(event, (e) => handler(e.payload));

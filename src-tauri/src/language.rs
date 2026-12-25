@@ -137,4 +137,17 @@ mod tests {
             assert_eq!(file["version"], env!("CARGO_PKG_VERSION"));
         }
     }
+
+    /// Tauri's updater checks a new version again before it installs it.
+    #[test]
+    fn the_updater_trusts_the_same_key_and_address() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let updater = &config["plugins"]["updater"];
+        assert_eq!(updater["pubkey"], vex_core::update::KEY);
+        assert_eq!(
+            updater["endpoints"],
+            serde_json::json!([vex_core::update::LATEST])
+        );
+        assert_eq!(updater["requireSignedVersion"], true);
+    }
 }

@@ -71,6 +71,9 @@ export type Options = {
   release?: string;
   /** GitHub cannot be asked. */
   releaseFails?: boolean;
+  /** How far the download gets, in percent. It stays there, or fails with `updateError`. */
+  updateTo?: number;
+  updateError?: AppError;
 };
 
 /** Looks like a QR code, and holds nothing. */
@@ -132,6 +135,10 @@ export function mockBackend(options: Options = {}) {
         case "check_update":
           if (options.releaseFails) throw { code: "network", detail: null };
           return options.release ?? null;
+        case "install_update":
+          void emit("update", options.updateTo ?? 100);
+          if (options.updateError) throw options.updateError;
+          return options.updateTo === undefined ? null : new Promise(() => {});
         case "open_release_page":
         case "open_project_page":
           return null;
