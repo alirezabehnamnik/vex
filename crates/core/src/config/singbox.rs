@@ -261,6 +261,15 @@ fn wireguard(p: &Profile) -> Result<Value, BuildError> {
     }))
 }
 
+/// sing-box's "auto" sends VMess unencrypted inside TLS, which Xray servers
+/// refuse, so a real cipher is named.
+fn vmess_cipher(cipher: &str) -> &str {
+    match cipher {
+        "auto" => "aes-128-gcm",
+        other => other,
+    }
+}
+
 fn outbound(p: &Profile) -> Result<Value, BuildError> {
     let (mut out, takes_transport) = match &p.protocol {
         Protocol::Vless {
@@ -285,7 +294,7 @@ fn outbound(p: &Profile) -> Result<Value, BuildError> {
             alter_id,
             cipher,
         } => (
-            json!({ "type": "vmess", "uuid": uuid, "alter_id": alter_id, "security": cipher }),
+            json!({ "type": "vmess", "uuid": uuid, "alter_id": alter_id, "security": vmess_cipher(cipher) }),
             true,
         ),
         Protocol::Trojan { password } => (json!({ "type": "trojan", "password": password }), true),

@@ -1197,6 +1197,31 @@ mod tests {
     }
 
     #[test]
+    fn singbox_vmess_auto_names_a_real_cipher() {
+        // sing-box's "auto" sends VMess unencrypted inside TLS, which Xray servers refuse.
+        let tls = Security::Tls {
+            sni: None,
+            alpn: vec![],
+            fingerprint: None,
+            insecure: false,
+        };
+        for (given, sent) in [
+            ("auto", "aes-128-gcm"),
+            ("chacha20-poly1305", "chacha20-poly1305"),
+        ] {
+            let mut p = link("vless://ID@example.com:443?type=ws");
+            p.protocol = Protocol::Vmess {
+                uuid: ID.into(),
+                alter_id: 0,
+                cipher: given.into(),
+            };
+            p.security = tls.clone();
+            let plan = plan(&p);
+            assert_eq!(plan.processes[0].json["outbounds"][0]["security"], sent);
+        }
+    }
+
+    #[test]
     fn spider_x_needs_xray() {
         let p = link("vless://ID@example.com:443?security=reality&pbk=PUB&sni=a.com&spx=%2Fcrawl");
         let plan = plan(&p);
