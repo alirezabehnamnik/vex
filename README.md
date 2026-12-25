@@ -5,6 +5,11 @@ Tauri 2 and uses Xray-core and sing-box as its engines.
 
 Vex is a client only: you need a server or a subscription of your own.
 
+## Download
+
+**[Get the latest version](https://github.com/alirezabehnamnik/vex/releases/latest)**: the
+`.exe` file is for Windows, the `.apk` file is for Android.
+
 ## Platforms
 
 - Windows 10 and 11, 64-bit.
